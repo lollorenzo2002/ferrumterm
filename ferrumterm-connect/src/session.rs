@@ -39,6 +39,8 @@ pub struct SessionConfig {
     pub tags: Vec<String>,
     /// Folder the session belongs to.
     pub folder: String,
+    /// Whether the SSH host key has been verified for this session.
+    pub host_key_verified: bool,
 }
 
 /// Manages saved sessions and the active connection.
@@ -120,6 +122,7 @@ mod tests {
             auth_hint: "password".to_string(),
             tags: vec!["remote".to_string()],
             folder: "default".to_string(),
+            host_key_verified: false,
         }
     }
 

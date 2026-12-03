@@ -9,8 +9,8 @@ mod tmux;
 
 pub use serial::{NewlineMode, Parity, SerialConnection, SerialError};
 pub use session::{ConnectError, SessionConfig, SessionManager};
-pub use sftp::{SftpClient, SftpError};
-pub use ssh::{AuthMethod, SshError, SshSession};
+pub use sftp::{SftpBackend, SftpClient, SftpError};
+pub use ssh::{AuthMethod, HostKeyStatus, SshError, SshSession};
 pub use telnet::{TelnetConnection, TelnetError};
 pub use tmux::{validate_session_name, TmuxClient, TmuxError, TmuxPane, TmuxSession, TmuxWindow};
 
