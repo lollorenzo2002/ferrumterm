@@ -313,7 +313,10 @@ impl SshBackend for Ssh2Backend {
             .as_mut()
             .ok_or_else(|| SshError::Connect("no active session".to_string()))?;
         // ssh2-rs exposes the host key hash via `host_key_hash()`.
-        let hash = session.host_key_hash(ssh2::HashType::Sha256).unwrap_or(&[]);
+        // A missing hash (None) is a verification failure, not an empty hash.
+        let hash = session
+            .host_key_hash(ssh2::HashType::Sha256)
+            .ok_or_else(|| SshError::HostKey("host key hash unavailable".to_string()))?;
         let mut fingerprint = String::with_capacity(hash.len() * 2);
         for &b in hash {
             use std::fmt::Write;
