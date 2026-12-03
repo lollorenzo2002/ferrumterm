@@ -1,8 +1,10 @@
 //! FerrumTerm user interface.
 
 mod app;
+mod split_pane;
 
 pub use app::App;
+pub use split_pane::{SplitPane, TabBar};
 
 #[cfg(test)]
 mod tests {

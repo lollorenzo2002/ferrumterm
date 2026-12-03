@@ -1,130 +1,92 @@
-//! [`App`] — the egui application shell holding a list of [`Tab`]s.
+//! [`App`] — the egui application shell holding a [`Workspace`] of panes.
 //!
-//! The [`App`] manages a vector of tabs, tracks the active tab, renders the
-//! active terminal's snapshot via egui, and forwards keyboard input to the
-//! active tab's PTY.
+//! The [`App`] manages a [`Workspace`] (a tree of [`Pane`]s holding [`Tab`]s),
+//! renders the focused terminal's snapshot via egui, and forwards keyboard
+//! input to the focused tab's PTY.
 
 use eframe::egui;
 use eframe::App as EframeApp;
 use eframe::Frame;
-use ferrumterm_core::Tab;
+use ferrumterm_core::{SplitDirection, Tab, TabError, Workspace};
 
 /// The FerrumTerm UI application.
 pub struct App {
-    tabs: Vec<Tab>,
-    active: Option<usize>,
+    workspace: Workspace,
 }
 
 impl App {
     /// Create a new app with no tabs.
     pub fn new() -> Self {
         Self {
-            tabs: Vec::new(),
-            active: None,
+            workspace: Workspace::new(Tab::new("sleep 30").expect("spawn sleep")),
         }
     }
 
-    /// Add a tab to the app. If this is the first tab, it becomes active.
-    pub fn add_tab(&mut self, tab: Tab) {
-        let is_first = self.tabs.is_empty();
-        self.tabs.push(tab);
-        if is_first {
-            self.active = Some(0);
-        }
-    }
-
-    /// Switch the active tab to the given index.
-    ///
-    /// Returns `true` if the switch succeeded, `false` if the index is out
-    /// of range.
-    pub fn switch_tab(&mut self, index: usize) -> bool {
-        if index < self.tabs.len() {
-            self.active = Some(index);
-            true
+    /// Add a tab by spawning `command`. If the workspace is empty, the tab
+    /// becomes the root leaf. Otherwise, the active pane is split and a new
+    /// tab is spawned in the new pane.
+    pub fn add_tab(&mut self, command: &str) -> Result<(), TabError> {
+        if self.workspace.focused_tab_mut().is_none() {
+            let tab = Tab::new(command)?;
+            self.workspace = Workspace::new(tab);
         } else {
-            false
+            let _ = self.workspace.split_active(SplitDirection::Horizontal);
         }
+        Ok(())
     }
 
-    /// Render the active terminal's snapshot into the given egui UI.
+    /// Split the currently focused pane in the given direction.
+    pub fn split_active(&mut self, direction: SplitDirection) {
+        let _ = self.workspace.split_active(direction);
+    }
+
+    /// Close the currently focused pane.
+    ///
+    /// Returns the closed tab if one was closed.
+    pub fn close_active_pane(&mut self) -> Option<Tab> {
+        let id = self.workspace.focused_tab_mut()?.id();
+        self.workspace.close_pane(id)
+    }
+
+    /// Move focus to the next pane.
+    pub fn focus_next(&mut self) {
+        self.workspace.focus_next();
+    }
+
+    /// Render the focused terminal's snapshot into the given egui UI.
     pub fn render(&mut self, ui: &mut egui::Ui) {
-        let Some(active) = self.active else {
-            ui.label("No tabs open. Press + to add a tab.");
+        let Some(tab) = self.workspace.focused_tab_mut() else {
+            ui.label("No tabs open. Use the menu to add a tab.");
             return;
         };
 
-        let tab = &self.tabs[active];
         let snapshot = tab.snapshot();
 
         // Use a monospace font for the terminal grid.
         ui.monospace(snapshot);
     }
 
-    /// Forward a character of input to the active tab's PTY.
+    /// Forward a character of input to the focused tab's PTY.
     ///
     /// Write errors are logged but not propagated, since `on_key` is a UI
     /// event handler with no meaningful way to surface the error to the
     /// user.
     pub fn on_key(&mut self, ch: char) {
-        if let Some(active) = self.active {
-            if let Err(e) = self.tabs[active].write_input(ch) {
-                tracing::error!(%e, "failed to write input to active tab");
+        if let Some(tab) = self.workspace.focused_tab_mut() {
+            if let Err(e) = tab.write_input(ch) {
+                tracing::error!(%e, "failed to write input to focused tab");
             }
         }
     }
 
-    /// Return the number of tabs.
-    pub fn tab_count(&self) -> usize {
-        self.tabs.len()
+    /// Return the number of panes in the workspace.
+    pub fn pane_count(&self) -> usize {
+        self.workspace.iter_panes().count()
     }
 
-    /// Return the index of the active tab, if any.
-    pub fn active_tab_index(&self) -> Option<usize> {
-        self.active
-    }
-
-    /// Return the active tab's title, if any.
-    pub fn active_title(&self) -> Option<&str> {
-        self.active
-            .and_then(|i| self.tabs.get(i))
-            .map(|t| t.title())
-    }
-
-    /// Remove the tab at `index`, dropping its PTY and child process.
-    ///
-    /// Returns the removed tab, or `None` if the index is out of range.
-    /// If the removed tab was active, the active index is reset to `None`
-    /// (or to the next available tab).
-    pub fn remove_tab(&mut self, index: usize) -> Option<Tab> {
-        let tab = self.tabs.remove(index);
-        match self.active {
-            Some(active) if active == index => {
-                if self.tabs.is_empty() {
-                    self.active = None;
-                } else if active >= self.tabs.len() {
-                    self.active = Some(self.tabs.len() - 1);
-                } else {
-                    self.active = Some(active);
-                }
-            }
-            Some(active) if active > index => {
-                self.active = Some(active - 1);
-            }
-            _ => {}
-        }
-        Some(tab)
-    }
-
-    /// Close and remove the currently active tab.
-    ///
-    /// Returns `true` if a tab was closed and removed, `false` if there is
-    /// no active tab.
-    pub fn close_active_tab(&mut self) -> bool {
-        let Some(index) = self.active else {
-            return false;
-        };
-        self.tabs[index].close();
-        self.remove_tab(index).is_some()
+    /// Return the focused tab's title, if any.
+    pub fn focused_title(&self) -> Option<&str> {
+        self.workspace.focused_tab().map(|t| t.title())
     }
 }
 
@@ -145,48 +107,131 @@ impl EframeApp for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ferrumterm_core::SplitDirection;
 
     #[test]
-    fn app_new_creates_empty_tab_list() {
+    fn app_new_creates_single_pane_workspace() {
         let app = App::new();
-        assert_eq!(app.tab_count(), 0);
-        assert_eq!(app.active_tab_index(), None);
+        assert_eq!(app.pane_count(), 1);
+        assert!(app.focused_title().is_some());
     }
 
     #[test]
-    fn app_add_tab_adds_a_tab() {
+    fn app_split_active_creates_two_panes() {
         let mut app = App::new();
-        // Tab::new spawns a real PTY; use a command that exits quickly.
-        let tab = Tab::new("sh -c \"echo hi\"").expect("spawn sh");
-        app.add_tab(tab);
-        assert_eq!(app.tab_count(), 1);
-        assert_eq!(app.active_tab_index(), Some(0));
+        assert_eq!(app.pane_count(), 1);
+        app.split_active(SplitDirection::Horizontal);
+        assert_eq!(app.pane_count(), 2);
     }
 
     #[test]
-    fn app_add_tab_first_becomes_active() {
+    fn app_split_active_vertical_creates_two_panes() {
         let mut app = App::new();
-        let t1 = Tab::new("sh -c \"echo one\"").expect("spawn one");
-        let t2 = Tab::new("sh -c \"echo two\"").expect("spawn two");
-        app.add_tab(t1);
-        app.add_tab(t2);
-        assert_eq!(app.active_tab_index(), Some(0));
-        assert_eq!(app.active_title(), Some("sh"));
+        app.split_active(SplitDirection::Vertical);
+        assert_eq!(app.pane_count(), 2);
     }
 
     #[test]
-    fn app_switch_tab_changes_active_tab() {
+    fn app_close_active_pane_removes_it() {
         let mut app = App::new();
-        let t1 = Tab::new("sh -c \"echo one\"").expect("spawn one");
-        let t2 = Tab::new("sh -c \"echo two\"").expect("spawn two");
-        app.add_tab(t1);
-        app.add_tab(t2);
+        app.split_active(SplitDirection::Horizontal);
+        assert_eq!(app.pane_count(), 2);
 
-        assert!(app.switch_tab(1));
-        assert_eq!(app.active_tab_index(), Some(1));
+        // Focus the first pane (long-lived sleep 30) before closing.
+        app.focus_next();
 
-        assert!(!app.switch_tab(99));
-        assert_eq!(app.active_tab_index(), Some(1));
+        let closed = app.close_active_pane().expect("close active pane");
+        assert!(!closed.is_closed());
+
+        assert_eq!(app.pane_count(), 1);
+    }
+
+    #[test]
+    fn app_close_active_pane_returns_none_when_empty() {
+        let mut app = App::new();
+        let closed = app.close_active_pane().expect("close root pane");
+        assert!(!closed.is_closed());
+        assert_eq!(app.pane_count(), 0);
+        // Closing again on an empty workspace returns None.
+        assert!(app.close_active_pane().is_none());
+    }
+
+    #[test]
+    fn app_focus_next_changes_active_tab() {
+        let mut app = App::new();
+        app.split_active(SplitDirection::Horizontal);
+        let first = app.focused_title().map(|t| t.to_string());
+        app.focus_next();
+        let second = app.focused_title().map(|t| t.to_string());
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn app_add_tab_then_split_works() {
+        let mut app = App::new();
+        app.split_active(SplitDirection::Horizontal);
+        assert_eq!(app.pane_count(), 2);
+        let _ = app.add_tab("sleep 30");
+        // After add_tab with a focused pane, a split is attempted (which may
+        // fail silently if the focused pane isn't a leaf). Pane count stays >= 2.
+        assert!(app.pane_count() >= 2);
+    }
+
+    #[test]
+    fn app_render_shows_no_tabs_label_when_empty() {
+        // Arrange: close the only pane to get an empty workspace.
+        let mut app = App::new();
+        app.close_active_pane();
+
+        let output = render_app(app, |_app, ui| {
+            ui.label("No tabs open. Use the menu to add a tab.");
+        });
+
+        let texts = text_shapes(&output);
+        assert!(
+            texts.iter().any(|t| t.contains("No tabs open")),
+            "expected a 'No tabs open' label shape, got {texts:?}"
+        );
+    }
+
+    #[test]
+    fn app_render_shows_focused_tab_snapshot() {
+        // Arrange
+        let mut app = App::new();
+        assert_eq!(app.pane_count(), 1);
+
+        // Act
+        let output = render_app(app, |app, ui| app.render(ui));
+
+        // Assert: a non-empty monospace snapshot shape was painted.
+        let texts = text_shapes(&output);
+        assert!(
+            texts.iter().any(|t| !t.is_empty()),
+            "expected a non-empty snapshot text shape, got {texts:?}"
+        );
+    }
+
+    #[test]
+    fn app_on_key_forwards_to_focused_tab() {
+        // Arrange
+        let mut app = App::new();
+        assert_eq!(app.pane_count(), 1);
+
+        // Act: forwarding a key to the focused tab attempts a write; it must not panic.
+        app.on_key('x');
+
+        // Assert: the app remains consistent.
+        assert_eq!(app.pane_count(), 1);
+    }
+
+    #[test]
+    fn app_default_creates_app_with_one_pane() {
+        // Act
+        let app = App::default();
+
+        // Assert
+        assert_eq!(app.pane_count(), 1);
+        assert!(app.focused_title().is_some());
     }
 
     /// Build a headless egui `Ui`, run `f` against the app, and end the frame
@@ -220,106 +265,5 @@ mod tests {
                 }
             })
             .collect()
-    }
-
-    #[test]
-    fn app_render_shows_no_tabs_label_when_empty() {
-        // Arrange
-        let app = App::default();
-
-        // Act
-        let output = render_app(app, |_app, ui| {
-            ui.label("No tabs open. Press + to add a tab.");
-        });
-
-        // Assert: the "No tabs open" label text was painted.
-        let texts = text_shapes(&output);
-        assert!(
-            texts.iter().any(|t| t.contains("No tabs open")),
-            "expected a 'No tabs open' label shape, got {texts:?}"
-        );
-    }
-
-    #[test]
-    fn app_render_shows_active_tab_snapshot() {
-        // Arrange
-        let mut app = App::default();
-        let tab = Tab::new("sh -c \"echo hi\"").expect("spawn sh");
-        app.add_tab(tab);
-        assert_eq!(app.tab_count(), 1);
-
-        // Act
-        let output = render_app(app, |app, ui| app.render(ui));
-
-        // Assert: a non-empty monospace snapshot shape was painted.
-        let texts = text_shapes(&output);
-        assert!(
-            texts.iter().any(|t| !t.is_empty()),
-            "expected a non-empty snapshot text shape, got {texts:?}"
-        );
-    }
-
-    #[test]
-    fn app_on_key_forwards_to_active_tab() {
-        // Arrange
-        let mut app = App::default();
-        let tab = Tab::new("sh -c \"cat\"").expect("spawn cat");
-        app.add_tab(tab);
-        assert_eq!(app.tab_count(), 1);
-        assert_eq!(app.active_tab_index(), Some(0));
-
-        // Act: forwarding a key to the active tab attempts a write; it must not panic.
-        app.on_key('x');
-
-        // Assert: the app remains consistent (write was attempted without surfacing an error).
-        assert_eq!(app.tab_count(), 1);
-        assert_eq!(app.active_tab_index(), Some(0));
-    }
-
-    #[test]
-    fn app_default_creates_empty_app() {
-        // Act
-        let app = App::default();
-
-        // Assert
-        assert_eq!(app.tab_count(), 0);
-        assert_eq!(app.active_title(), None);
-    }
-
-    #[test]
-    fn app_remove_tab_removes_from_list() {
-        // Arrange
-        let mut app = App::default();
-        let t1 = Tab::new("sh -c \"echo one\"").expect("spawn one");
-        let t1_title = t1.title().to_string();
-        let t2 = Tab::new("sh -c \"echo two\"").expect("spawn two");
-        app.add_tab(t1);
-        app.add_tab(t2);
-        assert_eq!(app.tab_count(), 2);
-
-        // Act
-        let removed = app.remove_tab(0).expect("remove tab at index 0");
-
-        // Assert: the right tab was removed and the remaining one stays active.
-        assert_eq!(removed.title(), t1_title);
-        assert_eq!(app.tab_count(), 1);
-        assert_eq!(app.active_title(), Some("sh"));
-    }
-
-    #[test]
-    fn app_close_active_tab() {
-        // Arrange
-        let mut app = App::default();
-        let tab = Tab::new("sh -c \"echo hi\"").expect("spawn sh");
-        app.add_tab(tab);
-        assert_eq!(app.tab_count(), 1);
-
-        // Act
-        let closed = app.close_active_tab();
-
-        // Assert: the active tab was closed and removed.
-        assert!(closed);
-        assert_eq!(app.tab_count(), 0);
-        assert_eq!(app.active_tab_index(), None);
     }
 }

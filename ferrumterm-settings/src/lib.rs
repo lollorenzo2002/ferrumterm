@@ -1,5 +1,9 @@
 //! FerrumTerm settings.
 
+mod config;
+
+pub use config::{AppConfig, ConfigError, PaneConfig, WorkspaceConfig};
+
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};

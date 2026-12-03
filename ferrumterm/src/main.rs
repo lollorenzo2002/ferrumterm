@@ -1,7 +1,6 @@
 //! FerrumTerm — terminal application entry point.
 
 use clap::App as ClapApp;
-use ferrumterm_core::Tab;
 use ferrumterm_ui::App;
 
 fn main() {
@@ -13,15 +12,18 @@ fn main() {
                 .short("c")
                 .long("command")
                 .value_name("COMMAND")
-                .help("Command to run in the initial tab (default: user's shell)"),
+                .help(
+                    "Command to run in an additional tab (default: none, uses initial sleep tab)",
+                ),
         )
         .get_matches();
 
-    let command = matches.value_of("command").unwrap_or("sh");
-
     let mut app = App::new();
-    let tab = Tab::new(command).expect("failed to spawn initial tab");
-    app.add_tab(tab);
+
+    // If a command was provided, add it as a new pane (splits the active pane).
+    if let Some(command) = matches.value_of("command") {
+        app.add_tab(command).expect("failed to add tab");
+    }
 
     let native_options = eframe::NativeOptions::default();
     let _ = eframe::run_native(

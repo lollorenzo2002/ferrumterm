@@ -6,10 +6,12 @@
 mod pty;
 mod tab;
 mod terminal;
+mod workspace;
 
 pub use pty::{Pty, PtyError};
 pub use tab::{Tab, TabError};
 pub use terminal::Terminal;
+pub use workspace::{Pane, SplitDirection, Workspace, WorkspaceError};
 
 #[cfg(test)]
 mod tests {
