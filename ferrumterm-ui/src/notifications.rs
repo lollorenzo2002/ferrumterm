@@ -105,13 +105,18 @@ impl NotificationService {
     }
 
     /// Sanitize a notification payload: strip potential secrets and truncate
-    /// to `max_payload_len`.
+    /// to `max_payload_len` at a character boundary (never mid-UTF-8-sequence).
     fn sanitize_payload(&self, text: &str) -> String {
         let text = Self::strip_secrets(text);
-        if text.len() > self.max_payload_len {
-            return format!("{}... (truncated)", &text[..self.max_payload_len]);
+        let truncated: String = text
+            .char_indices()
+            .take_while(|(i, _)| *i < self.max_payload_len)
+            .map(|(_, c)| c)
+            .collect();
+        if truncated.len() < text.len() {
+            return format!("{truncated}... (truncated)");
         }
-        text.to_string()
+        truncated
     }
 
     /// Strip common secret patterns from `text`.
@@ -241,6 +246,26 @@ mod tests {
         // Assert: truncated to max_payload_len plus marker.
         assert!(sanitized.len() <= service.max_payload_len + 20);
         assert!(sanitized.contains("(truncated)"));
+    }
+
+    #[test]
+    fn notification_sanitize_payload_does_not_panic_on_multibyte_utf8() {
+        // Arrange: a multibyte UTF-8 string whose byte 1024 falls mid-sequence.
+        // "é" is 2 bytes (0xC3 0xA9). Repeat it enough to exceed max_payload_len.
+        let service = NotificationService::new();
+        let multibyte = "é".repeat(2000); // 4000 bytes, all valid UTF-8
+
+        // Act: must not panic (byte-index slicing would panic mid-sequence).
+        let sanitized = service.sanitize_payload(&multibyte);
+
+        // Assert: result is valid UTF-8 and truncated at a char boundary.
+        assert!(sanitized.is_char_boundary(sanitized.len()));
+        assert!(sanitized.contains("(truncated)"));
+        // The truncated portion must not exceed max_payload_len bytes.
+        let body = sanitized
+            .strip_suffix("... (truncated)")
+            .unwrap_or(&sanitized);
+        assert!(body.len() <= service.max_payload_len);
     }
 
     #[test]

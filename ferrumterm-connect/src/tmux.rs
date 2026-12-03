@@ -104,9 +104,16 @@ impl TmuxClient {
             return Err(TmuxError::SessionNotFound(name.to_string()));
         }
 
-        let _status = Command::new("tmux")
+        let status = Command::new("tmux")
             .args(["attach-session", "-t", name])
-            .status();
+            .status()
+            .map_err(|e| TmuxError::CommandFailed(e.to_string()))?;
+        if !status.success() {
+            return Err(TmuxError::CommandFailed(format!(
+                "tmux attach-session to {name} failed with exit code {}",
+                status.code().unwrap_or(-1)
+            )));
+        }
 
         Ok(TmuxSession {
             name: name.to_string(),
@@ -117,7 +124,7 @@ impl TmuxClient {
 
 /// Validate that `name` is a safe tmux session name: non-empty and free of
 /// shell metacharacters (command injection prevention, M-01 analog).
-fn validate_session_name(name: &str) -> Result<(), TmuxError> {
+pub fn validate_session_name(name: &str) -> Result<(), TmuxError> {
     if name.trim().is_empty() {
         return Err(TmuxError::InvalidSession(name.to_string()));
     }

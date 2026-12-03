@@ -98,6 +98,15 @@ fn main() {
     if let Some(spec) = matches.value_of("telnet") {
         if let Some((host, port_str)) = spec.split_once(':') {
             if let Ok(port) = port_str.parse::<u16>() {
+                // Security condition M-06: surface a cleartext warning before
+                // establishing the telnet connection.
+                tracing::warn!(
+                    host = %host,
+                    port = port,
+                    "telnet cleartext warning: telnet transmits all data, \
+                     including credentials, in cleartext with no encryption; \
+                     do not use over untrusted networks"
+                );
                 if let Err(e) = app.add_telnet_tab(host, port) {
                     tracing::error!(%e, "failed to add telnet tab");
                 }

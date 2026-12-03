@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 /// Error type for file browser operations.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum FileBrowserError {
     #[error("path traversal detected: {0}")]
     PathTraversal(String),
@@ -20,7 +20,7 @@ pub enum FileBrowserError {
     #[error("not a directory: {0}")]
     NotADirectory(String),
     #[error("io error: {0}")]
-    Io(#[source] std::io::Error),
+    Io(String),
 }
 
 /// A single entry returned by [`FileBrowser::list_entries`].
@@ -79,7 +79,9 @@ impl FileBrowser {
 
         let canonical = self.canonicalize_and_validate(&target)?;
 
-        let metadata = canonical.metadata().map_err(FileBrowserError::Io)?;
+        let metadata = canonical
+            .metadata()
+            .map_err(|e| FileBrowserError::Io(e.to_string()))?;
         if !metadata.is_dir() {
             return Err(FileBrowserError::NotADirectory(format!(
                 "{}",
@@ -119,8 +121,12 @@ impl FileBrowser {
     }
 
     /// Select `path` as the currently selected entry.
-    pub fn select(&mut self, path: &Path) {
-        self.selected = Some(path.to_path_buf());
+    ///
+    /// Rejects paths outside the root directory (security condition M-02).
+    pub fn select(&mut self, path: &Path) -> Result<(), FileBrowserError> {
+        let canonical = self.canonicalize_and_validate(path)?;
+        self.selected = Some(canonical);
+        Ok(())
     }
 
     /// Return the currently selected path, if any.
@@ -161,7 +167,7 @@ impl FileBrowser {
                     "cannot canonicalize",
                 )),
             })
-            .map_err(FileBrowserError::Io)?;
+            .map_err(|e| FileBrowserError::Io(e.to_string()))?;
 
         // Confine to root: the canonical path must be within root_dir. This
         // catches `..` traversal that escapes the root (security condition
@@ -275,10 +281,27 @@ mod tests {
         let path = browser.current_dir().join("hello.txt");
 
         // Act
-        browser.select(&path);
+        browser.select(&path).expect("select path within root");
 
         // Assert
         assert_eq!(browser.selected_path(), Some(path.as_path()));
+    }
+
+    #[test]
+    fn file_browser_select_rejects_path_outside_root() {
+        // Arrange
+        let (mut browser, _root) = make_browser_with_root();
+        let outside = std::env::temp_dir().join("outside_root.txt");
+
+        // Act
+        let err = browser.select(&outside).unwrap_err();
+
+        // Assert: path outside root is rejected.
+        assert!(
+            matches!(err, FileBrowserError::PathOutsideRoot(_)),
+            "expected PathOutsideRoot, got {err:?}"
+        );
+        assert!(browser.selected_path().is_none());
     }
 
     #[test]
@@ -374,10 +397,6 @@ mod tests {
             format!("{}", FileBrowserError::NotADirectory("x".to_string()))
                 .contains("not a directory")
         );
-        assert!(format!(
-            "{}",
-            FileBrowserError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "nope"))
-        )
-        .contains("io error"));
+        assert!(format!("{}", FileBrowserError::Io("nope".to_string())).contains("io error"));
     }
 }

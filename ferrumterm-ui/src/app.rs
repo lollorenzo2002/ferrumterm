@@ -12,7 +12,9 @@ use crate::{FileBrowser, NotificationService, NotifyError};
 use eframe::egui;
 use eframe::App as EframeApp;
 use eframe::Frame;
-use ferrumterm_connect::{Parity, SerialConnection, SerialError, SshError, TelnetError, TmuxError};
+use ferrumterm_connect::{
+    validate_session_name, Parity, SerialConnection, SerialError, SshError, TelnetError, TmuxError,
+};
 use ferrumterm_core::{SplitDirection, Tab, TabError, Workspace, WorkspaceError};
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 use std::sync::Mutex;
@@ -259,6 +261,18 @@ impl App {
         if port == 0 {
             return Err(TelnetError::InvalidPort(port).into());
         }
+        // Security condition M-06: surface a cleartext warning before the
+        // telnet tab is created. Telnet still works — the user is warned.
+        tracing::warn!(
+            host = %host,
+            port = port,
+            "telnet cleartext warning: telnet transmits all data, including \
+             credentials, in cleartext with no encryption; do not use over \
+             untrusted networks"
+        );
+        if let Err(e) = self.notifications.notify_session_connect(host) {
+            tracing::warn!(%e, "failed to send telnet cleartext notification");
+        }
         let _ = (host, port); // reserved for TelnetConnection wiring
         if self.workspace.focused_tab_mut().is_none() {
             let tab = Tab::new("sleep 30")?;
@@ -275,13 +289,9 @@ impl App {
     /// The session name is validated against command injection before any
     /// pane is created (security condition M-01 analog).
     pub fn add_tmux_tab(&mut self, session: &str) -> Result<(), AppError> {
-        if session.trim().is_empty() {
-            return Err(TmuxError::InvalidSession(session.to_string()).into());
-        }
-        let forbidden = [';', '&', '|', '`', '$', '(', ')', '{', '}', '\n', '\r'];
-        if session.chars().any(|c| forbidden.contains(&c)) {
-            return Err(TmuxError::InvalidSession(session.to_string()).into());
-        }
+        // Security condition M-01: validate the session name against command
+        // injection using the shared tmux validator (no duplicate list).
+        validate_session_name(session)?;
         let _ = session; // reserved for TmuxClient wiring
         if self.workspace.focused_tab_mut().is_none() {
             let tab = Tab::new("sleep 30")?;

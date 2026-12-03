@@ -51,6 +51,13 @@ impl TelnetConnection {
         let socket =
             TcpStream::connect((host, port)).map_err(|e| TelnetError::Connect(e.to_string()))?;
 
+        tracing::warn!(
+            host = %host,
+            port = port,
+            "telnet cleartext warning: telnet transmits all data, including credentials, \
+             in cleartext with no encryption; do not use over untrusted networks"
+        );
+
         Ok(Self {
             host: host.to_string(),
             port,

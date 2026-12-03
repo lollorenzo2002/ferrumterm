@@ -12,7 +12,7 @@ pub use session::{ConnectError, SessionConfig, SessionManager};
 pub use sftp::{SftpClient, SftpError};
 pub use ssh::{AuthMethod, SshError, SshSession};
 pub use telnet::{TelnetConnection, TelnetError};
-pub use tmux::{TmuxClient, TmuxError, TmuxPane, TmuxSession, TmuxWindow};
+pub use tmux::{validate_session_name, TmuxClient, TmuxError, TmuxPane, TmuxSession, TmuxWindow};
 
 #[cfg(test)]
 mod tests {
