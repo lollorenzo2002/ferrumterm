@@ -20,6 +20,17 @@ pub enum QuakeError {
     Tab(#[from] ferrumterm_core::TabError),
 }
 
+/// Error type for parsing hotkey strings.
+#[derive(Debug, Error)]
+pub enum HotkeyParseError {
+    #[error("invalid hotkey format: {0}")]
+    InvalidFormat(String),
+    #[error("unknown modifier: {0}")]
+    UnknownModifier(String),
+    #[error("unknown key: {0}")]
+    UnknownKey(String),
+}
+
 /// A keyboard shortcut: modifier keys plus one main key.
 ///
 /// Mirrors [`global_hotkey::hotkey::HotKey`] but is kept independent of the
@@ -52,7 +63,7 @@ impl KeyCombo {
             hotkey.push_str("shift+");
         }
         if self.modifiers.contains(Modifiers::CONTROL) {
-            hotkey.push_str("control+");
+            hotkey.push_str("ctrl+");
         }
         if self.modifiers.contains(Modifiers::ALT) {
             hotkey.push_str("alt+");
@@ -60,8 +71,152 @@ impl KeyCombo {
         if self.modifiers.contains(Modifiers::META) {
             hotkey.push_str("meta+");
         }
-        hotkey.push_str(&self.key.to_string());
+        // Code::Debug gives PascalCase (e.g. "Backquote", "KeyQ"); lowercase
+        // it to match the config format (e.g. "backquote", "keyq").
+        let key_name = format!("{:?}", self.key).to_lowercase();
+        hotkey.push_str(&key_name);
         hotkey
+    }
+
+    /// Parse a hotkey string like `"ctrl+backquote"` or `"shift+alt+keyq"`
+    /// into a [`KeyCombo`].
+    ///
+    /// Modifiers are case-insensitive and may be written as `"ctrl"` or
+    /// `"control"`. The key is matched case-insensitively against
+    /// [`global_hotkey::hotkey::Code`] variant names.
+    pub fn from_string(s: &str) -> Result<KeyCombo, HotkeyParseError> {
+        if s.is_empty() {
+            return Err(HotkeyParseError::InvalidFormat(s.to_string()));
+        }
+        let parts: Vec<&str> = s.split('+').collect();
+        if parts.is_empty() {
+            return Err(HotkeyParseError::InvalidFormat(s.to_string()));
+        }
+
+        let mut modifiers = Modifiers::empty();
+        let mut key_index = 0;
+
+        for (i, part) in parts.iter().enumerate() {
+            let lower = part.to_lowercase();
+            match lower.as_str() {
+                "ctrl" | "control" => modifiers |= Modifiers::CONTROL,
+                "shift" => modifiers |= Modifiers::SHIFT,
+                "alt" => modifiers |= Modifiers::ALT,
+                "meta" => modifiers |= Modifiers::META,
+                _ => {
+                    key_index = i;
+                    break;
+                }
+            }
+        }
+
+        if key_index >= parts.len() {
+            return Err(HotkeyParseError::InvalidFormat(s.to_string()));
+        }
+
+        let key_str = parts[key_index];
+        if key_str.is_empty() {
+            return Err(HotkeyParseError::InvalidFormat(s.to_string()));
+        }
+
+        let key = parse_key(key_str)?;
+
+        Ok(KeyCombo { modifiers, key })
+    }
+}
+
+fn parse_key(key_str: &str) -> Result<Code, HotkeyParseError> {
+    use Code::*;
+    match key_str.to_uppercase().as_str() {
+        "BACKQUOTE" | "`" => Ok(Backquote),
+        "BACKSLASH" | "\\" => Ok(Backslash),
+        "BRACKETLEFT" | "[" => Ok(BracketLeft),
+        "BRACKETRIGHT" | "]" => Ok(BracketRight),
+        "PAUSE" => Ok(Pause),
+        "COMMA" | "," => Ok(Comma),
+        "DIGIT0" | "0" => Ok(Digit0),
+        "DIGIT1" | "1" => Ok(Digit1),
+        "DIGIT2" | "2" => Ok(Digit2),
+        "DIGIT3" | "3" => Ok(Digit3),
+        "DIGIT4" | "4" => Ok(Digit4),
+        "DIGIT5" | "5" => Ok(Digit5),
+        "DIGIT6" | "6" => Ok(Digit6),
+        "DIGIT7" | "7" => Ok(Digit7),
+        "DIGIT8" | "8" => Ok(Digit8),
+        "DIGIT9" | "9" => Ok(Digit9),
+        "EQUAL" | "=" => Ok(Equal),
+        "INTLBACKSLASH" => Ok(IntlBackslash),
+        "INTLRO" => Ok(IntlRo),
+        "INTLYEN" => Ok(IntlYen),
+        "KEYA" | "A" => Ok(KeyA),
+        "KEYB" | "B" => Ok(KeyB),
+        "KEYC" | "C" => Ok(KeyC),
+        "KEYD" | "D" => Ok(KeyD),
+        "KEYE" | "E" => Ok(KeyE),
+        "KEYF" | "F" => Ok(KeyF),
+        "KEYG" | "G" => Ok(KeyG),
+        "KEYH" | "H" => Ok(KeyH),
+        "KEYI" | "I" => Ok(KeyI),
+        "KEYJ" | "J" => Ok(KeyJ),
+        "KEYK" | "K" => Ok(KeyK),
+        "KEYL" | "L" => Ok(KeyL),
+        "KEYM" | "M" => Ok(KeyM),
+        "KEYN" | "N" => Ok(KeyN),
+        "KEYO" | "O" => Ok(KeyO),
+        "KEYP" | "P" => Ok(KeyP),
+        "KEYQ" | "Q" => Ok(KeyQ),
+        "KEYR" | "R" => Ok(KeyR),
+        "KEYS" | "S" => Ok(KeyS),
+        "KEYT" | "T" => Ok(KeyT),
+        "KEYU" | "U" => Ok(KeyU),
+        "KEYV" | "V" => Ok(KeyV),
+        "KEYW" | "W" => Ok(KeyW),
+        "KEYX" | "X" => Ok(KeyX),
+        "KEYY" | "Y" => Ok(KeyY),
+        "KEYZ" | "Z" => Ok(KeyZ),
+        "MINUS" | "-" => Ok(Minus),
+        "PERIOD" | "." => Ok(Period),
+        "QUOTE" | "'" => Ok(Quote),
+        "SEMICOLON" | ";" => Ok(Semicolon),
+        "SLASH" | "/" => Ok(Slash),
+        "SPACE" => Ok(Space),
+        "TAB" => Ok(Tab),
+        "ESCAPE" | "ESC" => Ok(Escape),
+        "F1" => Ok(F1),
+        "F2" => Ok(F2),
+        "F3" => Ok(F3),
+        "F4" => Ok(F4),
+        "F5" => Ok(F5),
+        "F6" => Ok(F6),
+        "F7" => Ok(F7),
+        "F8" => Ok(F8),
+        "F9" => Ok(F9),
+        "F10" => Ok(F10),
+        "F11" => Ok(F11),
+        "F12" => Ok(F12),
+        "CAPSLOCK" => Ok(CapsLock),
+        "NUMLOCK" => Ok(NumLock),
+        "SCROLLLOCK" => Ok(ScrollLock),
+        "SHIFTLEFT" => Ok(ShiftLeft),
+        "SHIFTRIGHT" => Ok(ShiftRight),
+        "CONTROLLEFT" => Ok(ControlLeft),
+        "CONTROLRIGHT" => Ok(ControlRight),
+        "ALTLEFT" => Ok(AltLeft),
+        "ALTRIGHT" => Ok(AltRight),
+        "METALEFT" => Ok(MetaLeft),
+        "METARIGHT" => Ok(MetaRight),
+        "INSERT" => Ok(Insert),
+        "HOME" => Ok(Home),
+        "PAGEUP" => Ok(PageUp),
+        "DELETE" => Ok(Delete),
+        "END" => Ok(End),
+        "PAGEDOWN" => Ok(PageDown),
+        "ARROWRIGHT" | "RIGHT" => Ok(ArrowRight),
+        "ARROWLEFT" | "LEFT" => Ok(ArrowLeft),
+        "ARROWDOWN" | "DOWN" => Ok(ArrowDown),
+        "ARROWUP" | "UP" => Ok(ArrowUp),
+        "PRINTSCREEN" => Ok(PrintScreen),
+        _ => Err(HotkeyParseError::UnknownKey(key_str.to_string())),
     }
 }
 
@@ -322,5 +477,110 @@ mod tests {
                 key: Code::KeyQ
             }
         );
+    }
+
+    // --- KeyCombo::from_string / into_string tests ---
+
+    #[test]
+    fn key_combo_from_string_ctrl_backquote() {
+        // Arrange
+        let input = "ctrl+backquote";
+
+        // Act
+        let combo = KeyCombo::from_string(input).expect("parse ctrl+backquote");
+
+        // Assert
+        assert_eq!(
+            combo,
+            KeyCombo {
+                modifiers: Modifiers::CONTROL,
+                key: Code::Backquote
+            }
+        );
+    }
+
+    #[test]
+    fn key_combo_from_string_shift_alt_keyq() {
+        // Arrange
+        let input = "shift+alt+keyq";
+
+        // Act
+        let combo = KeyCombo::from_string(input).expect("parse shift+alt+keyq");
+
+        // Assert
+        assert_eq!(
+            combo,
+            KeyCombo {
+                modifiers: Modifiers::SHIFT | Modifiers::ALT,
+                key: Code::KeyQ
+            }
+        );
+    }
+
+    #[test]
+    fn key_combo_from_string_control_alias() {
+        // Arrange
+        let input = "control+backquote";
+
+        // Act
+        let combo = KeyCombo::from_string(input).expect("parse control+backquote");
+
+        // Assert: "control" is an alias for "ctrl".
+        assert_eq!(
+            combo,
+            KeyCombo {
+                modifiers: Modifiers::CONTROL,
+                key: Code::Backquote
+            }
+        );
+    }
+
+    #[test]
+    fn key_combo_from_string_invalid_format() {
+        // Arrange
+        let input = "";
+
+        // Act
+        let err = KeyCombo::from_string(input).unwrap_err();
+
+        // Assert
+        assert!(matches!(err, HotkeyParseError::InvalidFormat(_)));
+    }
+
+    #[test]
+    fn key_combo_from_string_unknown_key() {
+        // Arrange
+        let input = "ctrl+nonexistent";
+
+        // Act
+        let err = KeyCombo::from_string(input).unwrap_err();
+
+        // Assert
+        assert!(matches!(err, HotkeyParseError::UnknownKey(_)));
+    }
+
+    #[test]
+    fn key_combo_into_string_round_trip() {
+        // Arrange
+        let original = KeyCombo {
+            modifiers: Modifiers::SHIFT | Modifiers::CONTROL,
+            key: Code::KeyQ,
+        };
+
+        // Act
+        let s = original.into_string();
+        let parsed = KeyCombo::from_string(&s).expect("parse round-trip");
+
+        // Assert
+        assert_eq!(parsed, original);
+    }
+
+    #[test]
+    fn key_combo_into_string_default() {
+        // Arrange / Act
+        let s = KeyCombo::default().into_string();
+
+        // Assert: default produces "ctrl+backquote".
+        assert_eq!(s, "ctrl+backquote");
     }
 }

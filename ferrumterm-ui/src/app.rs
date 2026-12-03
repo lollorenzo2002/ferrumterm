@@ -40,6 +40,8 @@ pub enum AppError {
     Tmux(#[from] TmuxError),
     #[error("notification error: {0}")]
     Notify(#[from] NotifyError),
+    #[error("hotkey error: {0}")]
+    Hotkey(#[from] HotkeyError),
 }
 
 /// Error type for global hotkey operations.
@@ -59,6 +61,8 @@ pub enum HotkeyError {
 pub trait HotkeyManager: Send + Sync {
     /// Register `combo` as a global hotkey.
     fn register(&self, combo: KeyCombo) -> Result<(), HotkeyError>;
+    /// Unregister `combo` as a global hotkey.
+    fn unregister(&self, combo: KeyCombo) -> Result<(), HotkeyError>;
     /// Return the next pending hotkey event, if any.
     fn poll_event(&self) -> Option<KeyCombo>;
     /// Downcast helper used by unit tests to configure the mock manager.
@@ -93,6 +97,19 @@ impl HotkeyManager for RealHotkeyManager {
             .register(hotkey)
             .map_err(HotkeyError::RegistrationFailed)?;
         *self.registered.lock().unwrap() = Some(combo);
+        Ok(())
+    }
+
+    fn unregister(&self, combo: KeyCombo) -> Result<(), HotkeyError> {
+        let manager = self.manager.as_ref().ok_or(HotkeyError::Unavailable)?;
+        let hotkey = global_hotkey::hotkey::HotKey::new(Some(combo.modifiers), combo.key);
+        manager
+            .unregister(hotkey)
+            .map_err(HotkeyError::RegistrationFailed)?;
+        let mut registered = self.registered.lock().unwrap();
+        if *registered == Some(combo) {
+            *registered = None;
+        }
         Ok(())
     }
 
@@ -135,6 +152,14 @@ impl App {
         }
     }
 
+    /// Create an app from an [`AppConfig`], applying the configured quake
+    /// hotkey.
+    pub fn from_config(config: &ferrumterm_settings::AppConfig) -> Result<Self, AppError> {
+        let mut app = Self::new();
+        app.apply_quake_hotkey_from_config(&config.behavior.quake_hotkey)?;
+        Ok(app)
+    }
+
     /// Toggle visibility of the quake console.
     pub fn toggle_quake(&mut self) {
         self.quake_console.toggle();
@@ -151,6 +176,33 @@ impl App {
         self.hotkey_manager.register(combo)?;
         self.hotkey_registered = true;
         Ok(())
+    }
+
+    /// Apply a quake hotkey combo: unregister the old one (if registered),
+    /// update the console's hotkey, and register the new one.
+    pub fn apply_quake_hotkey(&mut self, combo: KeyCombo) -> Result<(), HotkeyError> {
+        if self.hotkey_registered {
+            let old = self.quake_console.hotkey();
+            if old != combo {
+                self.hotkey_manager.unregister(old)?;
+            }
+        }
+        self.quake_console.set_hotkey(combo);
+        self.hotkey_manager.register(combo)?;
+        self.hotkey_registered = true;
+        Ok(())
+    }
+
+    /// Apply a quake hotkey from a serialized config string (e.g.
+    /// `"ctrl+backquote"` or `"shift+alt+keyq"`).
+    pub fn apply_quake_hotkey_from_config(&mut self, hotkey_str: &str) -> Result<(), HotkeyError> {
+        let combo = KeyCombo::from_string(hotkey_str).map_err(|e| {
+            HotkeyError::RegistrationFailed(global_hotkey::Error::OsError(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                e.to_string(),
+            )))
+        })?;
+        self.apply_quake_hotkey(combo)
     }
 
     /// Poll the global hotkey stream and toggle the quake console when the
@@ -440,6 +492,10 @@ mod tests {
             } else {
                 Err(HotkeyError::Unavailable)
             }
+        }
+
+        fn unregister(&self, _combo: KeyCombo) -> Result<(), HotkeyError> {
+            Ok(())
         }
 
         fn poll_event(&self) -> Option<KeyCombo> {
@@ -835,5 +891,70 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    // --- Quake hotkey apply tests ---
+
+    #[test]
+    fn app_apply_quake_hotkey_changes_console_hotkey() {
+        let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
+        let combo = KeyCombo {
+            modifiers: global_hotkey::hotkey::Modifiers::ALT,
+            key: global_hotkey::hotkey::Code::KeyQ,
+        };
+        get_mut_mock(&mut app).set_register_ok(true);
+
+        let result = app.apply_quake_hotkey(combo);
+
+        assert!(result.is_ok());
+        assert_eq!(app.quake_console.hotkey(), combo);
+        assert!(app.is_hotkey_registered());
+    }
+
+    #[test]
+    fn app_apply_quake_hotkey_from_config() {
+        let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
+        get_mut_mock(&mut app).set_register_ok(true);
+
+        let result = app.apply_quake_hotkey_from_config("shift+alt+keyq");
+
+        assert!(result.is_ok());
+        assert_eq!(
+            app.quake_console.hotkey(),
+            KeyCombo {
+                modifiers: global_hotkey::hotkey::Modifiers::SHIFT
+                    | global_hotkey::hotkey::Modifiers::ALT,
+                key: global_hotkey::hotkey::Code::KeyQ,
+            }
+        );
+    }
+
+    #[test]
+    fn app_apply_quake_hotkey_from_config_invalid() {
+        let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
+
+        let result = app.apply_quake_hotkey_from_config("invalid+hotkey");
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn app_from_config_applies_quake_hotkey() {
+        use ferrumterm_settings::AppConfig;
+
+        let mut config = AppConfig::default();
+        config.behavior.quake_hotkey = "ctrl+keyq".to_string();
+
+        let app = App::from_config(&config);
+
+        assert!(app.is_ok());
+        let app = app.unwrap();
+        assert_eq!(
+            app.quake_console.hotkey(),
+            KeyCombo {
+                modifiers: global_hotkey::hotkey::Modifiers::CONTROL,
+                key: global_hotkey::hotkey::Code::KeyQ,
+            }
+        );
     }
 }

@@ -85,12 +85,21 @@ impl SettingsWindow {
 
     /// Save the window's editable settings into a fresh `AppConfig` (does not
     /// mutate any parameter).
-    pub fn save_to_config(&self) -> AppConfig {
-        AppConfig {
+    ///
+    /// Validates appearance settings (font size 8.0..=72.0, opacity 0.0..=1.0)
+    /// before producing the config. Returns [`SettingsError::Config`] with a
+    /// [`ConfigError::Validation`] if any value is out of range (security
+    /// condition D-15).
+    pub fn save_to_config(&self) -> Result<AppConfig, SettingsError> {
+        // Validate appearance settings before saving.
+        AppearanceSettings::with_font_size(self.appearance.font_size)?;
+        AppearanceSettings::with_opacity(self.appearance.opacity)?;
+
+        Ok(AppConfig {
             appearance: self.appearance.clone(),
             behavior: self.behavior.clone(),
             ..Default::default()
-        }
+        })
     }
 
     /// Return a reference to the appearance settings.
@@ -216,7 +225,7 @@ mod tests {
         // Act: modify the editable copy, then save to a fresh config.
         window.appearance.font_size = 16.0;
         window.behavior.auto_reconnect = false;
-        let saved = window.save_to_config();
+        let saved = window.save_to_config().expect("save to config");
 
         // Assert: the saved config reflects the modifications.
         assert_eq!(saved.appearance.font_size, 16.0);
