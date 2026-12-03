@@ -1121,6 +1121,7 @@ dependencies = [
  "eframe",
  "ferrumterm-core",
  "ferrumterm-ui",
+ "tracing",
 ]
 
 [[package]]
@@ -1180,6 +1181,7 @@ dependencies = [
  "ferrumterm-connect",
  "ferrumterm-core",
  "serde",
+ "thiserror 1.0.69",
  "tracing",
 ]
 

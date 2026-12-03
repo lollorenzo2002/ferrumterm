@@ -10,6 +10,7 @@ eframe = { version = "0.29" }
 ferrumterm-core = { path = "../ferrumterm-core" }
 ferrumterm-connect = { path = "../ferrumterm-connect" }
 serde = { version = "1.0", features = ["derive"] }
+thiserror = "1.0"
 tracing = "0.1"
 
 [dev-dependencies]

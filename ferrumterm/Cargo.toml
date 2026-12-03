@@ -13,5 +13,6 @@ clap = "2.3"
 eframe = "0.29"
 ferrumterm-core = { path = "../ferrumterm-core" }
 ferrumterm-ui = { path = "../ferrumterm-ui" }
+tracing = "0.1"
 
 [dev-dependencies]

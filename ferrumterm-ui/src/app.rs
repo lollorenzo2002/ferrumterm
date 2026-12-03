@@ -7,7 +7,20 @@
 use eframe::egui;
 use eframe::App as EframeApp;
 use eframe::Frame;
-use ferrumterm_core::{SplitDirection, Tab, TabError, Workspace};
+use ferrumterm_core::{SplitDirection, Tab, TabError, Workspace, WorkspaceError};
+use thiserror::Error;
+
+/// Error type for app operations.
+///
+/// Wraps tab and workspace errors so callers can distinguish a split failure
+/// from a tab spawn failure.
+#[derive(Debug, Error)]
+pub enum AppError {
+    #[error("tab error: {0}")]
+    Tab(#[from] TabError),
+    #[error("workspace error: {0}")]
+    Workspace(#[from] WorkspaceError),
+}
 
 /// The FerrumTerm UI application.
 pub struct App {
@@ -25,19 +38,27 @@ impl App {
     /// Add a tab by spawning `command`. If the workspace is empty, the tab
     /// becomes the root leaf. Otherwise, the active pane is split and a new
     /// tab is spawned in the new pane.
-    pub fn add_tab(&mut self, command: &str) -> Result<(), TabError> {
+    ///
+    /// Split errors are propagated to the caller instead of being swallowed.
+    pub fn add_tab(&mut self, command: &str) -> Result<(), AppError> {
         if self.workspace.focused_tab_mut().is_none() {
             let tab = Tab::new(command)?;
             self.workspace = Workspace::new(tab);
         } else {
-            let _ = self.workspace.split_active(SplitDirection::Horizontal);
+            self.workspace
+                .split_active(SplitDirection::Horizontal, command)?;
         }
         Ok(())
     }
 
     /// Split the currently focused pane in the given direction.
-    pub fn split_active(&mut self, direction: SplitDirection) {
-        let _ = self.workspace.split_active(direction);
+    ///
+    /// Split errors are logged; the UI event handler has no meaningful way to
+    /// surface the error to the user.
+    pub fn split_active(&mut self, direction: SplitDirection, command: &str) {
+        if let Err(e) = self.workspace.split_active(direction, command) {
+            tracing::error!(%e, "failed to split active pane");
+        }
     }
 
     /// Close the currently focused pane.
@@ -120,21 +141,21 @@ mod tests {
     fn app_split_active_creates_two_panes() {
         let mut app = App::new();
         assert_eq!(app.pane_count(), 1);
-        app.split_active(SplitDirection::Horizontal);
+        app.split_active(SplitDirection::Horizontal, "sleep 30");
         assert_eq!(app.pane_count(), 2);
     }
 
     #[test]
     fn app_split_active_vertical_creates_two_panes() {
         let mut app = App::new();
-        app.split_active(SplitDirection::Vertical);
+        app.split_active(SplitDirection::Vertical, "sleep 30");
         assert_eq!(app.pane_count(), 2);
     }
 
     #[test]
     fn app_close_active_pane_removes_it() {
         let mut app = App::new();
-        app.split_active(SplitDirection::Horizontal);
+        app.split_active(SplitDirection::Horizontal, "sleep 30");
         assert_eq!(app.pane_count(), 2);
 
         // Focus the first pane (long-lived sleep 30) before closing.
@@ -159,7 +180,7 @@ mod tests {
     #[test]
     fn app_focus_next_changes_active_tab() {
         let mut app = App::new();
-        app.split_active(SplitDirection::Horizontal);
+        app.split_active(SplitDirection::Horizontal, "sh");
         let first = app.focused_title().map(|t| t.to_string());
         app.focus_next();
         let second = app.focused_title().map(|t| t.to_string());
@@ -169,11 +190,11 @@ mod tests {
     #[test]
     fn app_add_tab_then_split_works() {
         let mut app = App::new();
-        app.split_active(SplitDirection::Horizontal);
+        app.split_active(SplitDirection::Horizontal, "sleep 30");
         assert_eq!(app.pane_count(), 2);
-        let _ = app.add_tab("sleep 30");
+        app.add_tab("sleep 30").unwrap();
         // After add_tab with a focused pane, a split is attempted (which may
-        // fail silently if the focused pane isn't a leaf). Pane count stays >= 2.
+        // fail if the focused pane isn't a leaf). Pane count stays >= 2.
         assert!(app.pane_count() >= 2);
     }
 

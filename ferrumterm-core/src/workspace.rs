@@ -33,6 +33,8 @@ pub enum Pane {
 pub enum WorkspaceError {
     #[error("no focused pane to split")]
     NoFocusedPane,
+    #[error("failed to split pane: {0}")]
+    SplitFailed(String),
     #[error("pane with id {0} not found")]
     PaneNotFound(Uuid),
 }
@@ -61,12 +63,29 @@ impl Workspace {
     /// Split the currently focused pane into two panes in the given direction.
     ///
     /// Replaces the focused leaf with an internal node containing the original
-    /// tab in the first child and a fresh tab in the second child. Returns an
-    /// error if there is no focused pane.
-    pub fn split_active(&mut self, direction: SplitDirection) -> Result<(), WorkspaceError> {
+    /// tab in the first child and a fresh tab running `command` in the second
+    /// child. The operation is atomic: the new pane's tab is spawned before
+    /// the tree is mutated, so a spawn failure leaves the tree untouched and
+    /// returns [`WorkspaceError::SplitFailed`] rather than panicking.
+    ///
+    /// After the split, focus moves to the newly created pane (the second
+    /// child, index `1` of the new internal node).
+    ///
+    /// Returns an error if there is no focused pane or if spawning the new
+    /// pane's tab fails.
+    pub fn split_active(
+        &mut self,
+        direction: SplitDirection,
+        command: &str,
+    ) -> Result<(), WorkspaceError> {
         let path = self.focused_path.clone();
 
-        // Extract the focused leaf tab.
+        // 1. Spawn the new pane's tab BEFORE touching the tree. If spawn
+        //    fails, the tree is left untouched and we return SplitFailed.
+        let new_tab = Tab::new(command).map_err(|e| WorkspaceError::SplitFailed(e.to_string()))?;
+
+        // 2. Extract the focused leaf tab, replacing it with a non-spawning
+        //    placeholder so a later failure cannot panic mid-mutation.
         let tab = self
             .root
             .as_mut()
@@ -74,10 +93,7 @@ impl Workspace {
             .take_leaf_at_mut(&path)
             .ok_or(WorkspaceError::NoFocusedPane)?;
 
-        // Spawn a fresh tab for the new pane.
-        let new_tab =
-            Tab::new("sh -c \"echo split\"").map_err(|_| WorkspaceError::NoFocusedPane)?;
-
+        // 3. Build both panes (original leaf first, new tab second).
         let new_pane = match direction {
             SplitDirection::Horizontal => {
                 Pane::Horizontal([Box::new(Pane::Leaf(tab)), Box::new(Pane::Leaf(new_tab))])
@@ -87,6 +103,7 @@ impl Workspace {
             }
         };
 
+        // 4. Mutate the tree once, replacing the placeholder with the internal node.
         self.root
             .as_mut()
             .ok_or(WorkspaceError::NoFocusedPane)?
@@ -121,9 +138,18 @@ impl Workspace {
         let sibling_idx = 1 - idx;
 
         let parent = root.get_child_at_mut(&parent_path)?;
-        // Take the sibling out of the parent, replacing it with a placeholder.
+        // Take the sibling out of its slot, leaving a non-spawning placeholder
+        // behind. The placeholder is transient: in the next step we overwrite
+        // the entire `parent` internal node with the sibling, so the
+        // placeholder is dropped along with the old parent.
+        //
+        // This is safe because `Box<Pane>` is a plain heap move: `Pane` has no
+        // `Drop` implementation with side effects, so moving the sibling out
+        // and dropping the old parent (with its placeholder) neither leaks
+        // resources nor double-frees.
         let sibling = parent.take_child_at(&[sibling_idx])?;
-        // Replace the parent with the sibling in the grandparent.
+        // Set the parent slot to the sibling directly, so the grandparent now
+        // points at the sibling instead of the removed leaf's parent.
         *parent = *sibling;
 
         // Adjust focus path if it pointed into the removed subtree.
@@ -230,7 +256,7 @@ impl Pane {
         if path.is_empty() {
             match self {
                 Pane::Leaf(tab) => {
-                    let old = std::mem::replace(tab, Tab::new("sh -c \"placeholder\"").unwrap());
+                    let old = std::mem::replace(tab, Tab::closed_placeholder(Uuid::new_v4()));
                     Some(old)
                 }
                 _ => None,
@@ -244,10 +270,8 @@ impl Pane {
                     if path.len() == 1 {
                         match &mut **child {
                             Pane::Leaf(tab) => {
-                                let old = std::mem::replace(
-                                    tab,
-                                    Tab::new("sh -c \"placeholder\"").unwrap(),
-                                );
+                                let old =
+                                    std::mem::replace(tab, Tab::closed_placeholder(Uuid::new_v4()));
                                 Some(old)
                             }
                             _ => None,
@@ -285,7 +309,7 @@ impl Pane {
     fn find_leaf_and_path(&mut self, id: Uuid) -> Option<(Tab, Vec<usize>)> {
         match self {
             Pane::Leaf(tab) if tab.id() == id => {
-                let tab = std::mem::replace(tab, Tab::new("sh -c \"placeholder\"").unwrap());
+                let tab = std::mem::replace(tab, Tab::closed_placeholder(Uuid::new_v4()));
                 Some((tab, Vec::new()))
             }
             Pane::Leaf(_) => None,
@@ -313,8 +337,7 @@ impl Pane {
                 let child = children.get_mut(idx)?;
                 if path.len() == 1 {
                     // Replace with a placeholder leaf.
-                    let placeholder =
-                        Box::new(Pane::Leaf(Tab::new("sh -c \"placeholder\"").unwrap()));
+                    let placeholder = Box::new(Pane::Leaf(Tab::closed_placeholder(Uuid::new_v4())));
                     Some(std::mem::replace(child, placeholder))
                 } else {
                     child.take_child_at(&path[1..])
@@ -436,21 +459,37 @@ mod tests {
     #[test]
     fn workspace_split_active_creates_two_panes() {
         let mut ws = Workspace::new(make_tab());
-        assert!(ws.split_active(SplitDirection::Horizontal).is_ok());
+        assert!(ws
+            .split_active(SplitDirection::Horizontal, "sleep 30")
+            .is_ok());
         assert_eq!(ws.iter_panes().count(), 2);
+    }
+
+    #[test]
+    fn workspace_split_active_focus_lands_on_new_pane() {
+        let mut ws = Workspace::new(make_tab());
+        let original_id = ws.focused_tab_mut().unwrap().id();
+        ws.split_active(SplitDirection::Horizontal, "sleep 30")
+            .unwrap();
+        // Focus moves to the newly created pane (index 1), not the original leaf.
+        let focused_id = ws.focused_tab_mut().unwrap().id();
+        assert_ne!(focused_id, original_id);
     }
 
     #[test]
     fn workspace_split_active_vertical_creates_two_panes() {
         let mut ws = Workspace::new(make_tab());
-        assert!(ws.split_active(SplitDirection::Vertical).is_ok());
+        assert!(ws
+            .split_active(SplitDirection::Vertical, "sleep 30")
+            .is_ok());
         assert_eq!(ws.iter_panes().count(), 2);
     }
 
     #[test]
     fn workspace_close_pane_removes_it() {
         let mut ws = Workspace::new(make_tab());
-        ws.split_active(SplitDirection::Horizontal).unwrap();
+        ws.split_active(SplitDirection::Horizontal, "sleep 30")
+            .unwrap();
         assert_eq!(ws.iter_panes().count(), 2);
 
         // Close the first leaf pane.
@@ -487,7 +526,8 @@ mod tests {
     #[test]
     fn workspace_focus_next_cycles() {
         let mut ws = Workspace::new(make_tab());
-        ws.split_active(SplitDirection::Horizontal).unwrap();
+        ws.split_active(SplitDirection::Horizontal, "sleep 30")
+            .unwrap();
         let first = ws.focused_tab_mut().map(|t| t.id());
         ws.focus_next();
         let second = ws.focused_tab_mut().map(|t| t.id());
@@ -500,8 +540,12 @@ mod tests {
     #[test]
     fn workspace_split_active_bounds_validates() {
         let mut ws = Workspace::new(make_tab());
-        assert!(ws.split_active(SplitDirection::Horizontal).is_ok());
-        assert!(ws.split_active(SplitDirection::Vertical).is_ok());
+        assert!(ws
+            .split_active(SplitDirection::Horizontal, "sleep 30")
+            .is_ok());
+        assert!(ws
+            .split_active(SplitDirection::Vertical, "sleep 30")
+            .is_ok());
     }
 
     #[test]
@@ -514,7 +558,8 @@ mod tests {
     #[test]
     fn workspace_iter_panes_pre_order() {
         let mut ws = Workspace::new(make_tab());
-        ws.split_active(SplitDirection::Horizontal).unwrap();
+        ws.split_active(SplitDirection::Horizontal, "sleep 30")
+            .unwrap();
         let panes: Vec<&Pane> = ws.iter_panes().collect();
         assert_eq!(panes.len(), 2); // just the two leaves
                                     // Both should be leaves.

@@ -55,6 +55,22 @@ impl Tab {
         })
     }
 
+    /// Construct a non-spawning placeholder tab.
+    ///
+    /// The tab's PTY is a [`ClosedPty`] sentinel and its terminal is empty, so
+    /// no PTY is spawned and this cannot panic. Used during destructive tree
+    /// mutations in [`crate::workspace`] so that a spawn failure cannot leave
+    /// the tree in a partially-taken state.
+    pub fn closed_placeholder(id: Uuid) -> Self {
+        Self {
+            id,
+            title: String::new(),
+            pty: Box::new(crate::pty::ClosedPty),
+            terminal: Terminal::new(80, 24),
+            closed: true,
+        }
+    }
+
     /// Close the tab: drop the PTY child process and master fd.
     ///
     /// After this, [`is_closed`] returns `true` and the tab should be

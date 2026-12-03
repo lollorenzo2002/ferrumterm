@@ -22,7 +22,9 @@ fn main() {
 
     // If a command was provided, add it as a new pane (splits the active pane).
     if let Some(command) = matches.value_of("command") {
-        app.add_tab(command).expect("failed to add tab");
+        if let Err(e) = app.add_tab(command) {
+            tracing::error!(%e, "failed to add tab");
+        }
     }
 
     let native_options = eframe::NativeOptions::default();
