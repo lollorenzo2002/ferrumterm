@@ -22,7 +22,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         toolchain: [stable, 1.88]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Disable rust-toolchain pin for stable matrix
         if: matrix.toolchain == 'stable'
         run: |
@@ -51,7 +51,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         toolchain: [stable, 1.88]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Disable rust-toolchain pin for stable matrix
         if: matrix.toolchain == 'stable'
         run: |
@@ -80,7 +80,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         toolchain: [stable, 1.88]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Disable rust-toolchain pin for stable matrix
         if: matrix.toolchain == 'stable'
         run: |
@@ -102,7 +102,7 @@ jobs:
       - name: Install cargo-llvm-cov
         run: |
           set -euo pipefail
-          cargo install cargo-llvm-cov
+          cargo install cargo-llvm-cov --version 0.9.2
       - name: Run coverage with 80% gate
         run: |
           set -euo pipefail
@@ -116,7 +116,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         toolchain: [stable, 1.88]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Disable rust-toolchain pin for stable matrix
         if: matrix.toolchain == 'stable'
         run: |

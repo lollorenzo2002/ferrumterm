@@ -10,6 +10,10 @@ depends=()
 makedepends=('rust' 'cargo')
 source=("https://github.com/lollorenzo2002/ferrumterm/archive/v${pkgver}.tar.gz")
 # sha256sums=('SKIP')  # TODO: Replace with actual checksum before release
+# NOTE: sha256sums is a placeholder ('REPLACE_WITH_ACTUAL_SHA256') because the Arch
+# tarball is generated from a git tag that does not exist yet (no v* tags). The real
+# checksum must be computed from the published release tarball and set here at release
+# time. Do NOT invent a fake hash.
 sha256sums=('REPLACE_WITH_ACTUAL_SHA256')
 
 build() {
