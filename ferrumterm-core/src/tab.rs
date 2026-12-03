@@ -179,20 +179,23 @@ mod tests {
         tab.write_input('i').expect("write i");
         tab.write_input('\n').expect("write newline");
 
-        // Give the shell time to echo input back through the PTY.
-        std::thread::sleep(std::time::Duration::from_millis(100));
-
-        // Poll echoed output from the PTY master via the public API.
-        let snap = tab.poll_output();
-        if let Some(snapshot) = snap {
-            assert!(
-                !snapshot.is_empty(),
-                "snapshot should be non-empty after poll_output"
-            );
+        // Poll echoed output from the PTY master via the public API with a
+        // deadline loop instead of sleeping (deterministic, breaks early).
+        let mut snapshot = None;
+        let mut attempts = 0;
+        while attempts < 50 {
+            if let Some(snap) = tab.poll_output() {
+                snapshot = Some(snap);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            attempts += 1;
         }
-        // If poll_output returns None, the PTY echo may not have arrived yet;
-        // the round-trip logic (write_input → poll_output → snapshot) is
-        // still exercised through the public API.
+        let snapshot = snapshot.expect("echoed output should arrive within deadline");
+        assert!(
+            !snapshot.is_empty(),
+            "snapshot should be non-empty after poll_output"
+        );
     }
 
     #[test]
@@ -224,7 +227,16 @@ mod tests {
         // `exec` fails, so Tab::new returns Ok; the tab promptly closes as the
         // exited child is reaped.
         let tab = Tab::new(command).expect("spawn should succeed at fork level");
-        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        // Poll deterministically for child exit instead of sleeping.
+        let mut attempts = 0;
+        while attempts < 50 {
+            if tab.is_closed() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            attempts += 1;
+        }
 
         // Assert: the tab closes once the child's failed exec is reaped.
         assert!(tab.is_closed(), "tab should close when child exec fails");

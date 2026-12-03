@@ -566,4 +566,70 @@ mod tests {
         assert!(matches!(panes[0], Pane::Leaf(_)));
         assert!(matches!(panes[1], Pane::Leaf(_)));
     }
+
+    #[test]
+    fn workspace_split_active_on_already_split_focused_pane() {
+        // Arrange: an existing split tree with focus on a leaf pane.
+        let mut ws = Workspace::new(make_tab());
+        let original_id = ws.focused_tab_mut().unwrap().id();
+        ws.split_active(SplitDirection::Horizontal, "sleep 30")
+            .unwrap();
+        // Focus moves to the new right leaf (a different tab).
+        let right_id = ws.focused_tab_mut().unwrap().id();
+        assert_ne!(right_id, original_id);
+
+        // Act: split the focused leaf pane again (it lives inside an existing split).
+        ws.split_active(SplitDirection::Vertical, "sleep 30")
+            .unwrap();
+
+        // Assert: focus moves to the newly created pane (a third, different tab),
+        // and the focused tab is still a live leaf.
+        let focused_id = ws.focused_tab_mut().unwrap().id();
+        assert_ne!(focused_id, right_id);
+        assert!(!ws.focused_tab_mut().unwrap().is_closed());
+    }
+
+    #[test]
+    fn workspace_split_active_returns_error_when_empty_workspace() {
+        // Arrange: empty workspace (root pane closed).
+        let mut ws = Workspace::new(make_tab());
+        let id = ws.focused_tab_mut().unwrap().id();
+        ws.close_pane(id).expect("close root");
+        assert!(ws.is_empty());
+
+        // Act
+        let result = ws.split_active(SplitDirection::Horizontal, "sleep 30");
+
+        // Assert: no focused pane to split.
+        assert!(matches!(result, Err(WorkspaceError::NoFocusedPane)));
+    }
+
+    #[test]
+    fn workspace_iter_panes_returns_zero_for_empty_tree() {
+        // Arrange: empty workspace (root pane closed).
+        let mut ws = Workspace::new(make_tab());
+        let id = ws.focused_tab_mut().unwrap().id();
+        ws.close_pane(id).expect("close root");
+
+        // Act & Assert
+        assert_eq!(ws.iter_panes().count(), 0);
+    }
+
+    #[test]
+    fn workspace_focused_tab_returns_active_tab_immutable() {
+        // Arrange
+        let mut ws = Workspace::new(make_tab());
+        ws.split_active(SplitDirection::Horizontal, "sleep 30")
+            .unwrap();
+
+        // Act: immutable and mutable access to the focused tab.
+        let focused_id = {
+            let focused_immutable = ws.focused_tab().expect("focused tab");
+            focused_immutable.id()
+        };
+        let focused_mutable = ws.focused_tab_mut().expect("focused tab mut");
+
+        // Assert: immutable access returns the same active tab.
+        assert_eq!(focused_id, focused_mutable.id());
+    }
 }

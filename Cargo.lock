@@ -1180,6 +1180,7 @@ dependencies = [
  "egui",
  "ferrumterm-connect",
  "ferrumterm-core",
+ "ferrumterm-settings",
  "serde",
  "thiserror 1.0.69",
  "tracing",

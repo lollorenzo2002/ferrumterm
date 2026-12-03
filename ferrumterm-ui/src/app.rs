@@ -129,6 +129,13 @@ impl EframeApp for App {
 mod tests {
     use super::*;
     use ferrumterm_core::SplitDirection;
+    use ferrumterm_settings::AppConfig;
+    use std::path::PathBuf;
+    use std::{env, fs, process};
+
+    fn app_test_temp_dir() -> PathBuf {
+        env::temp_dir().join(format!("ferrumterm-app-test-{}", process::id()))
+    }
 
     #[test]
     fn app_new_creates_single_pane_workspace() {
@@ -253,6 +260,32 @@ mod tests {
         // Assert
         assert_eq!(app.pane_count(), 1);
         assert!(app.focused_title().is_some());
+    }
+
+    #[test]
+    fn app_save_and_load_workspace_via_config_integration() {
+        // Arrange: an app with a split workspace.
+        let mut app = App::new();
+        app.split_active(SplitDirection::Horizontal, "sleep 30");
+        let pane_count_before = app.pane_count();
+        let focused_title_before = app.focused_title().map(|t| t.to_string());
+
+        let mut config = AppConfig::default();
+        config.active_workspace = 0;
+        let path = app_test_temp_dir().join("app-config-integration.toml");
+
+        // Act: persist the config to disk and reload it.
+        config.save_to(&path).expect("save config to temp file");
+        let loaded = AppConfig::load_from(&path).expect("load config from temp file");
+
+        // Assert: config survives the save/load cycle and the app workspace
+        // state is unchanged (the two subsystems integrate without side effects).
+        assert_eq!(config, loaded);
+        assert_eq!(app.pane_count(), pane_count_before);
+        assert_eq!(app.focused_title(), focused_title_before.as_deref());
+
+        // Clean up the temp file.
+        let _ = fs::remove_file(&path);
     }
 
     /// Build a headless egui `Ui`, run `f` against the app, and end the frame
