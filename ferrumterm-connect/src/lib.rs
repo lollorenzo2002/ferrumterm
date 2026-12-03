@@ -1,5 +1,13 @@
 //! FerrumTerm connection layer.
 
+mod session;
+mod sftp;
+mod ssh;
+
+pub use session::{ConnectError, SessionConfig, SessionManager};
+pub use sftp::{SftpClient, SftpError};
+pub use ssh::{AuthMethod, SshError, SshSession};
+
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};

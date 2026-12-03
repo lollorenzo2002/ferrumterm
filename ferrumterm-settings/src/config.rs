@@ -45,6 +45,32 @@ pub struct WorkspaceConfig {
     pub focused_path: Vec<usize>,
 }
 
+/// A serializable saved session definition.
+///
+/// Mirrors [`ferrumterm_connect::session::SessionConfig`] but is kept
+/// independent here so the settings crate does not depend on the connect
+/// crate. Secrets (passwords, passphrases, private keys) are never stored in
+/// this config — only an `auth_hint` describing the auth method.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionConfig {
+    /// Unique session identifier.
+    pub id: Uuid,
+    /// Human-readable session name.
+    pub name: String,
+    /// Remote host.
+    pub host: String,
+    /// SSH port (1..=65535).
+    pub port: u16,
+    /// Remote user.
+    pub user: String,
+    /// Authentication hint (e.g. "password" or "key"), never the secret itself.
+    pub auth_hint: String,
+    /// User-defined tags.
+    pub tags: Vec<String>,
+    /// Folder the session belongs to.
+    pub folder: String,
+}
+
 /// The top-level application configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -52,6 +78,8 @@ pub struct AppConfig {
     pub workspaces: Vec<WorkspaceConfig>,
     /// Index of the active workspace.
     pub active_workspace: usize,
+    /// All saved SSH sessions.
+    pub sessions: Vec<SessionConfig>,
 }
 
 impl Default for AppConfig {
@@ -59,6 +87,7 @@ impl Default for AppConfig {
         Self {
             workspaces: vec![WorkspaceConfig::empty()],
             active_workspace: 0,
+            sessions: Vec::new(),
         }
     }
 }
@@ -230,6 +259,7 @@ mod tests {
                 focused_path: vec![1, 0],
             }],
             active_workspace: 0,
+            sessions: Vec::new(),
         };
         let path = test_temp_dir().join("config-split-round-trip.toml");
 
@@ -287,5 +317,30 @@ mod tests {
 
         // Assert
         assert_eq!(config, loaded);
+    }
+
+    #[test]
+    fn session_config_serializes_to_toml_round_trip() {
+        // Arrange
+        let id = Uuid::new_v4();
+        let session = SessionConfig {
+            id,
+            name: "prod-server".to_string(),
+            host: "10.0.0.5".to_string(),
+            port: 2222,
+            user: "deploy".to_string(),
+            auth_hint: "key".to_string(),
+            tags: vec!["production".to_string()],
+            folder: "infrastructure".to_string(),
+        };
+
+        // Act
+        let toml_string = toml::to_string(&session).expect("serialize session");
+        let loaded: SessionConfig = toml::from_str(&toml_string).expect("deserialize session");
+
+        // Assert
+        assert_eq!(session, loaded);
+        assert_eq!(loaded.id, id);
+        assert_eq!(loaded.port, 2222);
     }
 }

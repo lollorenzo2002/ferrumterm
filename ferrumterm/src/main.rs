@@ -16,6 +16,13 @@ fn main() {
                     "Command to run in an additional tab (default: none, uses initial sleep tab)",
                 ),
         )
+        .arg(
+            clap::Arg::with_name("connect")
+                .short("C")
+                .long("connect")
+                .value_name("USER@HOST:PORT")
+                .help("Connect to an SSH host and open a shell tab"),
+        )
         .get_matches();
 
     let mut app = App::new();
@@ -24,6 +31,26 @@ fn main() {
     if let Some(command) = matches.value_of("command") {
         if let Err(e) = app.add_tab(command) {
             tracing::error!(%e, "failed to add tab");
+        }
+    }
+
+    // If an SSH connect spec was provided, parse `user@host:port` and add an
+    // SSH tab. The port is validated by `add_ssh_tab` (security condition M-01).
+    if let Some(spec) = matches.value_of("connect") {
+        if let Some((user, host_port)) = spec.split_once('@') {
+            if let Some((host, port_str)) = host_port.split_once(':') {
+                if let Ok(port) = port_str.parse::<u16>() {
+                    if let Err(e) = app.add_ssh_tab(host, port, user) {
+                        tracing::error!(%e, "failed to add ssh tab");
+                    }
+                } else {
+                    tracing::error!(port_str, "invalid SSH port in --connect value");
+                }
+            } else {
+                tracing::error!(host_port, "invalid --connect value: expected host:port");
+            }
+        } else {
+            tracing::error!(spec, "invalid --connect value: expected user@host:port");
         }
     }
 

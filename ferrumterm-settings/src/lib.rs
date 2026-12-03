@@ -2,7 +2,7 @@
 
 mod config;
 
-pub use config::{AppConfig, ConfigError, PaneConfig, WorkspaceConfig};
+pub use config::{AppConfig, ConfigError, PaneConfig, SessionConfig, WorkspaceConfig};
 
 #[cfg(test)]
 mod tests {

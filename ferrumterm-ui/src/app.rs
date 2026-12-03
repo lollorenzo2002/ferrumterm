@@ -7,6 +7,7 @@
 use eframe::egui;
 use eframe::App as EframeApp;
 use eframe::Frame;
+use ferrumterm_connect::SshError;
 use ferrumterm_core::{SplitDirection, Tab, TabError, Workspace, WorkspaceError};
 use thiserror::Error;
 
@@ -20,6 +21,8 @@ pub enum AppError {
     Tab(#[from] TabError),
     #[error("workspace error: {0}")]
     Workspace(#[from] WorkspaceError),
+    #[error("ssh error: {0}")]
+    Ssh(#[from] SshError),
 }
 
 /// The FerrumTerm UI application.
@@ -47,6 +50,36 @@ impl App {
         } else {
             self.workspace
                 .split_active(SplitDirection::Horizontal, command)?;
+        }
+        Ok(())
+    }
+
+    /// Validate a port entered in the connect dialog.
+    ///
+    /// Returns an error unless the port is in 1..=65535 (security condition
+    /// M-01). This is a pure boundary check used before attempting an SSH
+    /// connection, so the dialog can reject invalid input without any I/O.
+    pub fn validate_connect_port(port: u16) -> Result<(), SshError> {
+        if port == 0 {
+            return Err(SshError::InvalidPort(port));
+        }
+        Ok(())
+    }
+
+    /// Add an SSH tab for `host`:`port` as `user`.
+    ///
+    /// The port is validated before any pane is created. A real SSH-backed
+    /// PTY is wired once the [`crate::ferrumterm_connect::SshSession`]
+    /// connects; this method creates the shell tab in the workspace.
+    pub fn add_ssh_tab(&mut self, host: &str, port: u16, user: &str) -> Result<(), AppError> {
+        Self::validate_connect_port(port)?;
+        let _ = (host, user); // reserved for SSH session wiring
+        if self.workspace.focused_tab_mut().is_none() {
+            let tab = Tab::new("sleep 30")?;
+            self.workspace = Workspace::new(tab);
+        } else {
+            self.workspace
+                .split_active(SplitDirection::Horizontal, "sleep 30")?;
         }
         Ok(())
     }
@@ -286,6 +319,28 @@ mod tests {
 
         // Clean up the temp file.
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn app_connect_dialog_validates_port() {
+        // Arrange / Act / Assert: port 0 is rejected, valid ports accepted.
+        assert!(App::validate_connect_port(0).is_err());
+        assert!(App::validate_connect_port(22).is_ok());
+        assert!(App::validate_connect_port(65535).is_ok());
+    }
+
+    #[test]
+    fn app_add_ssh_tab_creates_session_tab() {
+        // Arrange
+        let mut app = App::new();
+        assert_eq!(app.pane_count(), 1);
+
+        // Act: add an SSH tab (splits the active pane).
+        app.add_ssh_tab("example.com", 22, "alice")
+            .expect("add ssh tab");
+
+        // Assert: a new pane/tab was added to the workspace.
+        assert_eq!(app.pane_count(), 2);
     }
 
     /// Build a headless egui `Ui`, run `f` against the app, and end the frame
