@@ -27,6 +27,13 @@ fn main() {
 
     let mut app = App::new();
 
+    // Register the global hotkey (default Ctrl+Backquote / Ctrl+` for quake
+    // toggle). This may fail on headless/Wayland systems without X11; that is
+    // not fatal — the quake console can still be toggled via the UI.
+    if let Err(e) = app.register_hotkey() {
+        tracing::warn!(%e, "global hotkey not registered; quake toggle unavailable");
+    }
+
     // If a command was provided, add it as a new pane (splits the active pane).
     if let Some(command) = matches.value_of("command") {
         if let Err(e) = app.add_tab(command) {

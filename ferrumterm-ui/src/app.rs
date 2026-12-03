@@ -1,14 +1,20 @@
 //! [`App`] — the egui application shell holding a [`Workspace`] of panes.
 //!
 //! The [`App`] manages a [`Workspace`] (a tree of [`Pane`]s holding [`Tab`]s),
-//! renders the focused terminal's snapshot via egui, and forwards keyboard
-//! input to the focused tab's PTY.
+//! renders the focused terminal's snapshot via egui, forwards keyboard input
+//! to the focused tab's PTY, and owns the [`QuakeConsole`] and
+//! [`SettingsWindow`] overlays. A global hotkey (default Ctrl+Backquote)
+//! toggles the quake console.
 
+use crate::quake_console::{KeyCombo, QuakeConsole};
+use crate::settings_window::SettingsWindow;
 use eframe::egui;
 use eframe::App as EframeApp;
 use eframe::Frame;
 use ferrumterm_connect::SshError;
 use ferrumterm_core::{SplitDirection, Tab, TabError, Workspace, WorkspaceError};
+use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
+use std::sync::Mutex;
 use thiserror::Error;
 
 /// Error type for app operations.
@@ -25,17 +31,136 @@ pub enum AppError {
     Ssh(#[from] SshError),
 }
 
+/// Error type for global hotkey operations.
+#[derive(Debug, Error)]
+pub enum HotkeyError {
+    /// The platform does not support global hotkeys (e.g. headless Wayland
+    /// without X11) or the hotkey manager could not be created.
+    #[error("global hotkey unavailable on this platform")]
+    Unavailable,
+    /// The hotkey could not be registered with the OS.
+    #[error("failed to register hotkey: {0}")]
+    RegistrationFailed(#[source] global_hotkey::Error),
+}
+
+/// Abstraction over the platform global-hotkey manager so it can be mocked in
+/// unit tests (no real OS hotkey needed for CI).
+pub trait HotkeyManager: Send + Sync {
+    /// Register `combo` as a global hotkey.
+    fn register(&self, combo: KeyCombo) -> Result<(), HotkeyError>;
+    /// Return the next pending hotkey event, if any.
+    fn poll_event(&self) -> Option<KeyCombo>;
+    /// Downcast helper used by unit tests to configure the mock manager.
+    #[allow(dead_code)]
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+}
+
+/// Real global-hotkey manager backed by the `global-hotkey` crate (X11 on
+/// Linux). Construction may fail on headless/Wayland systems; in that case
+/// [`register`](HotkeyManager::register) returns [`HotkeyError::Unavailable`].
+pub struct RealHotkeyManager {
+    manager: Option<global_hotkey::GlobalHotKeyManager>,
+    /// The last registered hotkey combo, returned by [`poll_event`] when a
+    /// pressed event arrives.
+    registered: Mutex<Option<KeyCombo>>,
+}
+
+impl RealHotkeyManager {
+    pub fn new() -> Self {
+        Self {
+            manager: global_hotkey::GlobalHotKeyManager::new().ok(),
+            registered: Mutex::new(None),
+        }
+    }
+}
+
+impl HotkeyManager for RealHotkeyManager {
+    fn register(&self, combo: KeyCombo) -> Result<(), HotkeyError> {
+        let manager = self.manager.as_ref().ok_or(HotkeyError::Unavailable)?;
+        let hotkey = global_hotkey::hotkey::HotKey::new(Some(combo.modifiers), combo.key);
+        manager
+            .register(hotkey)
+            .map_err(HotkeyError::RegistrationFailed)?;
+        *self.registered.lock().unwrap() = Some(combo);
+        Ok(())
+    }
+
+    fn poll_event(&self) -> Option<KeyCombo> {
+        let event = GlobalHotKeyEvent::receiver().try_recv().ok()?;
+        if event.state != HotKeyState::Pressed {
+            return None;
+        }
+        *self.registered.lock().unwrap()
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
 /// The FerrumTerm UI application.
 pub struct App {
     workspace: Workspace,
+    quake_console: QuakeConsole,
+    settings_window: SettingsWindow,
+    hotkey_manager: Box<dyn HotkeyManager>,
+    hotkey_registered: bool,
 }
 
 impl App {
-    /// Create a new app with no tabs.
+    /// Create a new app with no tabs and a real (possibly unavailable) hotkey
+    /// manager.
     pub fn new() -> Self {
         Self {
             workspace: Workspace::new(Tab::new("sleep 30").expect("spawn sleep")),
+            quake_console: QuakeConsole::new(),
+            settings_window: SettingsWindow::new(),
+            hotkey_manager: Box::new(RealHotkeyManager::new()),
+            hotkey_registered: false,
         }
+    }
+
+    /// Toggle visibility of the quake console.
+    pub fn toggle_quake(&mut self) {
+        self.quake_console.toggle();
+    }
+
+    /// Toggle visibility of the settings window.
+    pub fn toggle_settings(&mut self) {
+        self.settings_window.toggle();
+    }
+
+    /// Register the quake console's global hotkey with the OS.
+    pub fn register_hotkey(&mut self) -> Result<(), HotkeyError> {
+        let combo = self.quake_console.hotkey();
+        self.hotkey_manager.register(combo)?;
+        self.hotkey_registered = true;
+        Ok(())
+    }
+
+    /// Poll the global hotkey stream and toggle the quake console when the
+    /// registered quake hotkey is pressed.
+    pub fn handle_hotkey_event(&mut self) {
+        if let Some(combo) = self.hotkey_manager.poll_event() {
+            if combo == self.quake_console.hotkey() {
+                self.quake_console.toggle();
+            }
+        }
+    }
+
+    /// Return whether the global hotkey is currently registered.
+    pub fn is_hotkey_registered(&self) -> bool {
+        self.hotkey_registered
+    }
+
+    /// Return whether the quake console is visible.
+    pub fn is_quake_visible(&self) -> bool {
+        self.quake_console.is_visible()
+    }
+
+    /// Return whether the settings window is open.
+    pub fn is_settings_open(&self) -> bool {
+        self.settings_window.is_open()
     }
 
     /// Add a tab by spawning `command`. If the workspace is empty, the tab
@@ -107,8 +232,15 @@ impl App {
         self.workspace.focus_next();
     }
 
-    /// Render the focused terminal's snapshot into the given egui UI.
+    /// Render the quake console, settings window, and focused terminal's
+    /// snapshot into the given egui UI. Called once per frame from [`EframeApp::update`].
     pub fn render(&mut self, ui: &mut egui::Ui) {
+        // Quake console is top-anchored and painted in the foreground layer.
+        self.quake_console.render(ui);
+
+        // Settings window is a normal egui window.
+        self.settings_window.show(ui);
+
         let Some(tab) = self.workspace.focused_tab_mut() else {
             ui.label("No tabs open. Use the menu to add a tab.");
             return;
@@ -152,6 +284,9 @@ impl Default for App {
 
 impl EframeApp for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
+        // Poll the global hotkey stream each frame so the quake console can
+        // be toggled by the registered hotkey.
+        self.handle_hotkey_event();
         egui::CentralPanel::default().show(ctx, |ui| {
             self.render(ui);
         });
@@ -163,11 +298,57 @@ mod tests {
     use super::*;
     use ferrumterm_core::SplitDirection;
     use ferrumterm_settings::AppConfig;
+    use std::collections::VecDeque;
     use std::path::PathBuf;
     use std::{env, fs, process};
 
+    /// Mock global-hotkey manager for unit tests (no real OS hotkey).
+    #[derive(Default)]
+    struct MockHotkeyManager {
+        events: Mutex<VecDeque<KeyCombo>>,
+        register_ok: Mutex<bool>,
+    }
+
+    impl HotkeyManager for MockHotkeyManager {
+        fn register(&self, _combo: KeyCombo) -> Result<(), HotkeyError> {
+            if *self.register_ok.lock().unwrap() {
+                Ok(())
+            } else {
+                Err(HotkeyError::Unavailable)
+            }
+        }
+
+        fn poll_event(&self) -> Option<KeyCombo> {
+            self.events.lock().unwrap().pop_front()
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    impl MockHotkeyManager {
+        fn push_event(&self, combo: KeyCombo) {
+            self.events.lock().unwrap().push_back(combo);
+        }
+
+        fn set_register_ok(&self, ok: bool) {
+            *self.register_ok.lock().unwrap() = ok;
+        }
+    }
+
     fn app_test_temp_dir() -> PathBuf {
         env::temp_dir().join(format!("ferrumterm-app-test-{}", process::id()))
+    }
+
+    fn app_with_manager(manager: Box<dyn HotkeyManager>) -> App {
+        App {
+            workspace: Workspace::new(Tab::new("sleep 30").expect("spawn sleep")),
+            quake_console: QuakeConsole::new(),
+            settings_window: SettingsWindow::new(),
+            hotkey_manager: manager,
+            hotkey_registered: false,
+        }
     }
 
     #[test]
@@ -198,7 +379,6 @@ mod tests {
         app.split_active(SplitDirection::Horizontal, "sleep 30");
         assert_eq!(app.pane_count(), 2);
 
-        // Focus the first pane (long-lived sleep 30) before closing.
         app.focus_next();
 
         let closed = app.close_active_pane().expect("close active pane");
@@ -213,7 +393,6 @@ mod tests {
         let closed = app.close_active_pane().expect("close root pane");
         assert!(!closed.is_closed());
         assert_eq!(app.pane_count(), 0);
-        // Closing again on an empty workspace returns None.
         assert!(app.close_active_pane().is_none());
     }
 
@@ -233,14 +412,11 @@ mod tests {
         app.split_active(SplitDirection::Horizontal, "sleep 30");
         assert_eq!(app.pane_count(), 2);
         app.add_tab("sleep 30").unwrap();
-        // After add_tab with a focused pane, a split is attempted (which may
-        // fail if the focused pane isn't a leaf). Pane count stays >= 2.
         assert!(app.pane_count() >= 2);
     }
 
     #[test]
     fn app_render_shows_no_tabs_label_when_empty() {
-        // Arrange: close the only pane to get an empty workspace.
         let mut app = App::new();
         app.close_active_pane();
 
@@ -257,14 +433,11 @@ mod tests {
 
     #[test]
     fn app_render_shows_focused_tab_snapshot() {
-        // Arrange
         let mut app = App::new();
         assert_eq!(app.pane_count(), 1);
 
-        // Act
         let output = render_app(app, |app, ui| app.render(ui));
 
-        // Assert: a non-empty monospace snapshot shape was painted.
         let texts = text_shapes(&output);
         assert!(
             texts.iter().any(|t| !t.is_empty()),
@@ -274,30 +447,24 @@ mod tests {
 
     #[test]
     fn app_on_key_forwards_to_focused_tab() {
-        // Arrange
         let mut app = App::new();
         assert_eq!(app.pane_count(), 1);
 
-        // Act: forwarding a key to the focused tab attempts a write; it must not panic.
         app.on_key('x');
 
-        // Assert: the app remains consistent.
         assert_eq!(app.pane_count(), 1);
     }
 
     #[test]
     fn app_default_creates_app_with_one_pane() {
-        // Act
         let app = App::default();
 
-        // Assert
         assert_eq!(app.pane_count(), 1);
         assert!(app.focused_title().is_some());
     }
 
     #[test]
     fn app_save_and_load_workspace_via_config_integration() {
-        // Arrange: an app with a split workspace.
         let mut app = App::new();
         app.split_active(SplitDirection::Horizontal, "sleep 30");
         let pane_count_before = app.pane_count();
@@ -307,23 +474,18 @@ mod tests {
         config.active_workspace = 0;
         let path = app_test_temp_dir().join("app-config-integration.toml");
 
-        // Act: persist the config to disk and reload it.
         config.save_to(&path).expect("save config to temp file");
         let loaded = AppConfig::load_from(&path).expect("load config from temp file");
 
-        // Assert: config survives the save/load cycle and the app workspace
-        // state is unchanged (the two subsystems integrate without side effects).
         assert_eq!(config, loaded);
         assert_eq!(app.pane_count(), pane_count_before);
         assert_eq!(app.focused_title(), focused_title_before.as_deref());
 
-        // Clean up the temp file.
         let _ = fs::remove_file(&path);
     }
 
     #[test]
     fn app_connect_dialog_validates_port() {
-        // Arrange / Act / Assert: port 0 is rejected, valid ports accepted.
         assert!(App::validate_connect_port(0).is_err());
         assert!(App::validate_connect_port(22).is_ok());
         assert!(App::validate_connect_port(65535).is_ok());
@@ -331,16 +493,99 @@ mod tests {
 
     #[test]
     fn app_add_ssh_tab_creates_session_tab() {
-        // Arrange
         let mut app = App::new();
         assert_eq!(app.pane_count(), 1);
 
-        // Act: add an SSH tab (splits the active pane).
         app.add_ssh_tab("example.com", 22, "alice")
             .expect("add ssh tab");
 
-        // Assert: a new pane/tab was added to the workspace.
         assert_eq!(app.pane_count(), 2);
+    }
+
+    // --- Quake console + hotkey tests ---
+
+    #[test]
+    fn app_toggle_quake_shows_and_hides() {
+        let mut app = App::new();
+        assert!(!app.is_quake_visible());
+
+        app.toggle_quake();
+        assert!(app.is_quake_visible());
+
+        app.toggle_quake();
+        assert!(!app.is_quake_visible());
+    }
+
+    #[test]
+    fn app_toggle_settings_opens_window() {
+        let mut app = App::new();
+        assert!(!app.is_settings_open());
+
+        app.toggle_settings();
+        assert!(app.is_settings_open());
+
+        app.toggle_settings();
+        assert!(!app.is_settings_open());
+    }
+
+    #[test]
+    fn app_register_hotkey_succeeds() {
+        let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
+        get_mut_mock(&mut app).set_register_ok(true);
+
+        let result = app.register_hotkey();
+
+        assert!(result.is_ok());
+        assert!(app.is_hotkey_registered());
+    }
+
+    #[test]
+    fn app_register_hotkey_fails_when_unavailable() {
+        let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
+        get_mut_mock(&mut app).set_register_ok(false);
+
+        let result = app.register_hotkey();
+
+        assert!(result.is_err());
+        assert!(!app.is_hotkey_registered());
+    }
+
+    #[test]
+    fn app_handle_hotkey_event_toggles_quake() {
+        let combo = KeyCombo {
+            modifiers: global_hotkey::hotkey::Modifiers::CONTROL,
+            key: global_hotkey::hotkey::Code::Backquote,
+        };
+        let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
+        get_mut_mock(&mut app).push_event(combo.clone());
+
+        assert!(!app.is_quake_visible());
+        app.handle_hotkey_event();
+        assert!(app.is_quake_visible());
+    }
+
+    #[test]
+    fn app_quake_visible_after_hotkey() {
+        let combo = KeyCombo {
+            modifiers: global_hotkey::hotkey::Modifiers::CONTROL,
+            key: global_hotkey::hotkey::Code::Backquote,
+        };
+        let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
+        get_mut_mock(&mut app).set_register_ok(true);
+        get_mut_mock(&mut app).push_event(combo.clone());
+
+        app.register_hotkey().expect("register hotkey");
+        assert!(!app.is_quake_visible());
+        app.handle_hotkey_event();
+        assert!(app.is_quake_visible());
+    }
+
+    /// Down-cast the hotkey manager to the mock for test setup.
+    fn get_mut_mock(app: &mut App) -> &mut MockHotkeyManager {
+        app.hotkey_manager
+            .as_any_mut()
+            .downcast_mut::<MockHotkeyManager>()
+            .expect("hotkey manager is a mock in tests")
     }
 
     /// Build a headless egui `Ui`, run `f` against the app, and end the frame

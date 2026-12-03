@@ -71,8 +71,67 @@ pub struct SessionConfig {
     pub folder: String,
 }
 
-/// The top-level application configuration.
+/// A serializable color theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColorTheme {
+    /// Dark background, light text.
+    Dark,
+    /// Light background, dark text.
+    Light,
+    /// True black background, green/amber text.
+    Retro,
+}
+
+/// Appearance settings: font size, color theme, opacity.
+///
+/// `f32` fields prevent deriving `Eq`, so this uses `PartialEq` only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppearanceSettings {
+    /// UI font size in logical pixels.
+    pub font_size: f32,
+    /// Color theme.
+    pub colors: ColorTheme,
+    /// Window opacity (0.0 = fully transparent, 1.0 = opaque).
+    pub opacity: f32,
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            font_size: 14.0,
+            colors: ColorTheme::Dark,
+            opacity: 1.0,
+        }
+    }
+}
+
+/// Behavior settings: startup shell, quake hotkey, auto-reconnect.
+///
+/// The quake hotkey is stored as a serialized string (e.g. `"ctrl+backquote"`)
+/// so it survives TOML serialization without pulling the platform hotkey crate
+/// into the settings layer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BehaviorSettings {
+    /// Shell command launched on startup.
+    pub startup_shell: String,
+    /// Serialized global hotkey for toggling the quake console.
+    pub quake_hotkey: String,
+    /// Whether to auto-reconnect dropped sessions.
+    pub auto_reconnect: bool,
+}
+
+impl Default for BehaviorSettings {
+    fn default() -> Self {
+        Self {
+            startup_shell: "sh".to_string(),
+            quake_hotkey: "ctrl+backquote".to_string(),
+            auto_reconnect: true,
+        }
+    }
+}
+
+/// The top-level application configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
     /// All saved workspaces.
     pub workspaces: Vec<WorkspaceConfig>,
@@ -80,6 +139,10 @@ pub struct AppConfig {
     pub active_workspace: usize,
     /// All saved SSH sessions.
     pub sessions: Vec<SessionConfig>,
+    /// Appearance settings (font size, colors, opacity).
+    pub appearance: AppearanceSettings,
+    /// Behavior settings (startup shell, quake hotkey, auto-reconnect).
+    pub behavior: BehaviorSettings,
 }
 
 impl Default for AppConfig {
@@ -88,6 +151,8 @@ impl Default for AppConfig {
             workspaces: vec![WorkspaceConfig::empty()],
             active_workspace: 0,
             sessions: Vec::new(),
+            appearance: AppearanceSettings::default(),
+            behavior: BehaviorSettings::default(),
         }
     }
 }
@@ -260,6 +325,7 @@ mod tests {
             }],
             active_workspace: 0,
             sessions: Vec::new(),
+            ..Default::default()
         };
         let path = test_temp_dir().join("config-split-round-trip.toml");
 
@@ -342,5 +408,67 @@ mod tests {
         assert_eq!(session, loaded);
         assert_eq!(loaded.id, id);
         assert_eq!(loaded.port, 2222);
+    }
+
+    #[test]
+    fn app_config_appearance_round_trip() {
+        // Arrange
+        let appearance = AppearanceSettings {
+            font_size: 16.0,
+            colors: ColorTheme::Retro,
+            opacity: 0.85,
+        };
+
+        // Act
+        let toml_string = toml::to_string(&appearance).expect("serialize appearance");
+        let loaded: AppearanceSettings =
+            toml::from_str(&toml_string).expect("deserialize appearance");
+
+        // Assert
+        assert_eq!(appearance, loaded);
+        assert_eq!(loaded.font_size, 16.0);
+        assert!(matches!(loaded.colors, ColorTheme::Retro));
+        assert_eq!(loaded.opacity, 0.85);
+    }
+
+    #[test]
+    fn app_config_behavior_round_trip() {
+        // Arrange
+        let behavior = BehaviorSettings {
+            startup_shell: "zsh".to_string(),
+            quake_hotkey: "ctrl+backquote".to_string(),
+            auto_reconnect: false,
+        };
+
+        // Act
+        let toml_string = toml::to_string(&behavior).expect("serialize behavior");
+        let loaded: BehaviorSettings = toml::from_str(&toml_string).expect("deserialize behavior");
+
+        // Assert
+        assert_eq!(behavior, loaded);
+        assert_eq!(loaded.startup_shell, "zsh");
+        assert_eq!(loaded.quake_hotkey, "ctrl+backquote");
+        assert!(!loaded.auto_reconnect);
+    }
+
+    #[test]
+    fn app_config_appearance_behavior_round_trip_with_config() {
+        // Arrange
+        let mut config = AppConfig::default();
+        config.appearance.font_size = 18.0;
+        config.appearance.colors = ColorTheme::Light;
+        config.behavior.startup_shell = "bash".to_string();
+        config.behavior.auto_reconnect = false;
+
+        // Act
+        let toml_string = toml::to_string(&config).expect("serialize config");
+        let loaded: AppConfig = toml::from_str(&toml_string).expect("deserialize config");
+
+        // Assert
+        assert_eq!(config, loaded);
+        assert_eq!(loaded.appearance.font_size, 18.0);
+        assert!(matches!(loaded.appearance.colors, ColorTheme::Light));
+        assert_eq!(loaded.behavior.startup_shell, "bash");
+        assert!(!loaded.behavior.auto_reconnect);
     }
 }

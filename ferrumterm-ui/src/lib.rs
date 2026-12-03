@@ -1,9 +1,14 @@
 //! FerrumTerm user interface.
 
 mod app;
+mod quake_console;
+mod settings_window;
 mod split_pane;
 
 pub use app::App;
+pub use ferrumterm_settings::{AppearanceSettings, BehaviorSettings, ColorTheme};
+pub use quake_console::{KeyCombo, QuakeConsole};
+pub use settings_window::{ConnectionSummary, SettingsWindow};
 pub use split_pane::{SplitPane, TabBar};
 
 #[cfg(test)]
