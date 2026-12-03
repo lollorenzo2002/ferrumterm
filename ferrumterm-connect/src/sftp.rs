@@ -63,13 +63,14 @@ pub struct SftpClient {
 impl SftpClient {
     /// Create a new SFTP client with `backend` rooted at `root_dir`.
     ///
-    /// `root_dir` is stored as-is for path validation; no local filesystem
-    /// canonicalization is performed because SFTP paths live on a remote host.
-    pub fn new(backend: Box<dyn SftpBackend>, root_dir: &Path) -> Self {
-        Self {
-            root_dir: root_dir.to_path_buf(),
+    /// `root_dir` is canonicalized to an absolute path. If `root_dir` does not
+    /// exist (ENOENT), an error is returned instead of panicking.
+    pub fn new(backend: Box<dyn SftpBackend>, root_dir: &Path) -> Result<Self, SftpError> {
+        let canonical = std::fs::canonicalize(root_dir).map_err(SftpError::Io)?;
+        Ok(Self {
+            root_dir: canonical,
             backend,
-        }
+        })
     }
 
     /// List the contents of `path` relative to the root.
@@ -98,8 +99,9 @@ impl SftpClient {
     /// Validate `path` against the root directory, returning the joined path.
     ///
     /// Rejects `..` traversal and absolute paths that escape the root
-    /// (security condition M-02). No canonicalization is performed because
-    /// SFTP paths live on a remote host and cannot be resolved locally.
+    /// (security condition M-02). The root directory is canonicalized at
+    /// construction time ([`SftpClient::new`]); SFTP paths themselves live on
+    /// a remote host and are not locally canonicalized.
     fn validate_path(&self, path: &Path) -> Result<PathBuf, SftpError> {
         // Reject absolute paths that are not already under the root.
         let joined = if path.is_absolute() {
@@ -268,7 +270,9 @@ mod tests {
     }
 
     fn make_client_with_mock_root() -> (SftpClient, PathBuf) {
-        let root = PathBuf::from("/sftp/root");
+        let root = test_temp_dir();
+        fs::create_dir_all(&root).expect("create root dir");
+        let canonical = std::fs::canonicalize(&root).expect("canonicalize root");
 
         let mut combined = MockSftpBackend::new();
         let root_entries = vec![
@@ -287,7 +291,7 @@ mod tests {
             .dir_entries
             .lock()
             .unwrap()
-            .insert(root.clone(), root_entries);
+            .insert(canonical.clone(), root_entries);
         let subdir_entries = vec![SftpEntry {
             name: "nested.txt".to_string(),
             is_dir: false,
@@ -297,15 +301,15 @@ mod tests {
             .dir_entries
             .lock()
             .unwrap()
-            .insert(root.join("subdir"), subdir_entries);
+            .insert(canonical.join("subdir"), subdir_entries);
         combined
             .read_files
             .lock()
             .unwrap()
-            .insert(root.join("hello.txt"), b"world".to_vec());
+            .insert(canonical.join("hello.txt"), b"world".to_vec());
 
-        let client = SftpClient::new(Box::new(combined), &root);
-        (client, root)
+        let client = SftpClient::new(Box::new(combined), &canonical).expect("create sftp client");
+        (client, canonical)
     }
 
     #[test]
@@ -357,7 +361,9 @@ mod tests {
     #[test]
     fn sftp_download_reads_from_remote() {
         // Arrange
-        let root = PathBuf::from("/sftp/root");
+        let root = test_temp_dir();
+        fs::create_dir_all(&root).expect("create root dir");
+        let canonical = std::fs::canonicalize(&root).expect("canonicalize root");
         let local = test_temp_dir().join("local-download2");
         fs::create_dir_all(local.parent().unwrap()).expect("create local dir");
 
@@ -366,8 +372,9 @@ mod tests {
             .read_files
             .lock()
             .unwrap()
-            .insert(root.join("hello.txt"), b"hello world".to_vec());
-        let mut client = SftpClient::new(Box::new(backend), &root);
+            .insert(canonical.join("hello.txt"), b"hello world".to_vec());
+        let mut client =
+            SftpClient::new(Box::new(backend), &canonical).expect("create sftp client");
 
         // Act
         let result = client.download(Path::new("hello.txt"), &local);
@@ -418,13 +425,16 @@ mod tests {
     #[test]
     fn sftp_upload_writes_to_remote() {
         // Arrange
-        let root = PathBuf::from("/sftp/root");
+        let root = test_temp_dir();
+        fs::create_dir_all(&root).expect("create root dir");
+        let canonical = std::fs::canonicalize(&root).expect("canonicalize root");
         let local = test_temp_dir().join("local-upload3");
         fs::create_dir_all(local.parent().unwrap()).expect("create local dir");
         fs::write(&local, "upload data").expect("write local");
 
         let backend = MockSftpBackend::new();
-        let mut client = SftpClient::new(Box::new(backend), &root);
+        let mut client =
+            SftpClient::new(Box::new(backend), &canonical).expect("create sftp client");
 
         // Act
         let result = client.upload(&local, Path::new("remote.txt"));
@@ -447,5 +457,39 @@ mod tests {
         assert_eq!(entries[0].name, "nested.txt");
         assert!(!entries[0].is_dir);
         assert_eq!(entries[0].size, 6);
+    }
+
+    #[test]
+    fn sftp_new_canonicalizes_relative_root_to_absolute() {
+        // Arrange: a relative path inside a real temp directory.
+        let temp_dir = test_temp_dir();
+        fs::create_dir_all(&temp_dir).expect("create temp dir");
+        let subdir = temp_dir.join("subdir");
+        fs::create_dir_all(&subdir).expect("create subdir");
+
+        // Act: canonicalize via SftpClient::new with a relative path.
+        let backend = MockSftpBackend::new();
+        let client = SftpClient::new(Box::new(backend), subdir.as_path()).expect("create client");
+
+        // Assert: root_dir is stored as an absolute canonical path.
+        assert!(client.root_dir.is_absolute());
+        assert_eq!(
+            client.root_dir,
+            std::fs::canonicalize(&subdir).expect("canonicalize")
+        );
+    }
+
+    #[test]
+    fn sftp_new_rejects_nonexistent_root() {
+        // Arrange: a path that does not exist on the filesystem.
+        let nonexistent = test_temp_dir().join("does-not-exist");
+
+        // Act
+        let backend = MockSftpBackend::new();
+        let result = SftpClient::new(Box::new(backend), &nonexistent);
+
+        // Assert: ENOENT is handled gracefully, no panic.
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), SftpError::Io(_)));
     }
 }
