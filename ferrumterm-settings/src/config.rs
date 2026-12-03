@@ -17,6 +17,8 @@ use uuid::Uuid;
 pub enum ConfigError {
     #[error("config directory not available")]
     ConfigDirUnavailable,
+    #[error("validation error: {0}")]
+    Validation(String),
     #[error("IO error: {0}")]
     Io(#[source] std::io::Error),
     #[error("TOML serialization error: {0}")]
@@ -155,6 +157,68 @@ impl Default for AppearanceSettings {
             colors: ColorTheme::Dark,
             opacity: 1.0,
         }
+    }
+}
+
+/// Valid font size range in logical pixels (8.0..=72.0).
+pub const FONT_SIZE_MIN: f32 = 8.0;
+pub const FONT_SIZE_MAX: f32 = 72.0;
+
+/// Valid opacity range (0.0..=1.0).
+pub const OPACITY_MIN: f32 = 0.0;
+pub const OPACITY_MAX: f32 = 1.0;
+
+impl AppearanceSettings {
+    /// Create a new `AppearanceSettings` with `font_size`, validating that it
+    /// is within 8.0..=72.0 (security condition D-15).
+    pub fn with_font_size(font_size: f32) -> Result<Self, ConfigError> {
+        if !(FONT_SIZE_MIN..=FONT_SIZE_MAX).contains(&font_size) {
+            return Err(ConfigError::Validation(format!(
+                "font size {font_size} is outside valid range {FONT_SIZE_MIN}..={FONT_SIZE_MAX}"
+            )));
+        }
+        Ok(Self {
+            font_size,
+            ..Default::default()
+        })
+    }
+
+    /// Create a new `AppearanceSettings` with `opacity`, validating that it
+    /// is within 0.0..=1.0 (security condition D-15).
+    pub fn with_opacity(opacity: f32) -> Result<Self, ConfigError> {
+        if !(OPACITY_MIN..=OPACITY_MAX).contains(&opacity) {
+            return Err(ConfigError::Validation(format!(
+                "opacity {opacity} is outside valid range {OPACITY_MIN}..={OPACITY_MAX}"
+            )));
+        }
+        Ok(Self {
+            opacity,
+            ..Default::default()
+        })
+    }
+
+    /// Set the font size, validating the range. Returns `ConfigError::Validation`
+    /// if out of bounds.
+    pub fn set_font_size(&mut self, font_size: f32) -> Result<(), ConfigError> {
+        if !(FONT_SIZE_MIN..=FONT_SIZE_MAX).contains(&font_size) {
+            return Err(ConfigError::Validation(format!(
+                "font size {font_size} is outside valid range {FONT_SIZE_MIN}..={FONT_SIZE_MAX}"
+            )));
+        }
+        self.font_size = font_size;
+        Ok(())
+    }
+
+    /// Set the opacity, validating the range. Returns `ConfigError::Validation`
+    /// if out of bounds.
+    pub fn set_opacity(&mut self, opacity: f32) -> Result<(), ConfigError> {
+        if !(OPACITY_MIN..=OPACITY_MAX).contains(&opacity) {
+            return Err(ConfigError::Validation(format!(
+                "opacity {opacity} is outside valid range {OPACITY_MIN}..={OPACITY_MAX}"
+            )));
+        }
+        self.opacity = opacity;
+        Ok(())
     }
 }
 
@@ -609,5 +673,125 @@ mod tests {
         assert_eq!(loaded.serial_connections[0].port, "/dev/ttyS0");
         assert_eq!(loaded.telnet_connections[0].host, "localhost");
         assert_eq!(loaded.tmux_connections[0].session, "dev");
+    }
+
+    #[test]
+    fn appearance_with_font_size_valid() {
+        // Act
+        let appearance = AppearanceSettings::with_font_size(16.0).expect("valid font size");
+
+        // Assert
+        assert_eq!(appearance.font_size, 16.0);
+    }
+
+    #[test]
+    fn appearance_with_font_size_below_min() {
+        // Act
+        let err = AppearanceSettings::with_font_size(7.0).unwrap_err();
+
+        // Assert
+        assert!(matches!(err, ConfigError::Validation(_)));
+    }
+
+    #[test]
+    fn appearance_with_font_size_above_max() {
+        // Act
+        let err = AppearanceSettings::with_font_size(100.0).unwrap_err();
+
+        // Assert
+        assert!(matches!(err, ConfigError::Validation(_)));
+    }
+
+    #[test]
+    fn appearance_with_font_size_boundary_values() {
+        // Act / Assert: boundary values are accepted.
+        AppearanceSettings::with_font_size(8.0).expect("min font size");
+        AppearanceSettings::with_font_size(72.0).expect("max font size");
+    }
+
+    #[test]
+    fn appearance_with_opacity_valid() {
+        // Act
+        let appearance = AppearanceSettings::with_opacity(0.5).expect("valid opacity");
+
+        // Assert
+        assert_eq!(appearance.opacity, 0.5);
+    }
+
+    #[test]
+    fn appearance_with_opacity_below_min() {
+        // Act
+        let err = AppearanceSettings::with_opacity(-0.1).unwrap_err();
+
+        // Assert
+        assert!(matches!(err, ConfigError::Validation(_)));
+    }
+
+    #[test]
+    fn appearance_with_opacity_above_max() {
+        // Act
+        let err = AppearanceSettings::with_opacity(1.5).unwrap_err();
+
+        // Assert
+        assert!(matches!(err, ConfigError::Validation(_)));
+    }
+
+    #[test]
+    fn appearance_with_opacity_boundary_values() {
+        // Act / Assert: boundary values are accepted.
+        AppearanceSettings::with_opacity(0.0).expect("min opacity");
+        AppearanceSettings::with_opacity(1.0).expect("max opacity");
+    }
+
+    #[test]
+    fn appearance_set_font_size_valid() {
+        // Arrange
+        let mut appearance = AppearanceSettings::default();
+
+        // Act
+        let result = appearance.set_font_size(18.0);
+
+        // Assert
+        assert!(result.is_ok());
+        assert_eq!(appearance.font_size, 18.0);
+    }
+
+    #[test]
+    fn appearance_set_font_size_invalid() {
+        // Arrange
+        let mut appearance = AppearanceSettings::default();
+
+        // Act
+        let result = appearance.set_font_size(200.0);
+
+        // Assert
+        assert!(result.is_err());
+        assert_eq!(appearance.font_size, 14.0); // unchanged
+    }
+
+    #[test]
+    fn appearance_set_opacity_valid() {
+        // Arrange
+        let mut appearance = AppearanceSettings::default();
+
+        // Act
+        let result = appearance.set_opacity(0.75);
+
+        // Assert
+        assert!(result.is_ok());
+        assert_eq!(appearance.opacity, 0.75);
+    }
+
+    #[test]
+    fn appearance_set_opacity_invalid() {
+        // Arrange
+        let mut appearance = AppearanceSettings::default();
+
+        // Act
+        let result = appearance.set_opacity(2.0);
+
+        // Assert
+        assert!(result.is_err());
+        assert_eq!(appearance.opacity, 1.0); // unchanged
     }
 }
