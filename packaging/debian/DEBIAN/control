@@ -1,0 +1,12 @@
+Package: ferrumterm
+Version: 1.0.0
+Section: x11
+Priority: optional
+Architecture: amd64
+Maintainer: FerrumTerm DevOps <devops@ferrumterm.local>
+Depends:
+Description: Fast, modern cross-platform terminal emulator in Rust
+ FerrumTerm is a fast, modern, cross-platform terminal emulator built in Rust.
+ It combines a native GUI with SSH, Telnet, serial, and tmux connectivity,
+ tabbed sessions, split panes, workspaces, and secure secret storage.
+Homepage: https://github.com/lollorenzo2002/ferrumterm

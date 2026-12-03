@@ -1,0 +1,5 @@
+#!/bin/sh
+# Placeholder for the FerrumTerm binary.
+# This file is replaced by the built release binary during CI/CD packaging.
+echo "FerrumTerm binary placeholder - replace with target/release/ferrumterm" >&2
+exit 0

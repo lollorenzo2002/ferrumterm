@@ -1,0 +1,26 @@
+# Maintainer: FerrumTerm DevOps <devops@ferrumterm.local>
+pkgname=ferrumterm
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Fast, modern cross-platform terminal emulator in Rust"
+arch=('x86_64' 'aarch64')
+url="https://github.com/lollorenzo2002/ferrumterm"
+license=('MIT')
+depends=()
+makedepends=('rust' 'cargo')
+source=("https://github.com/lollorenzo2002/ferrumterm/archive/v${pkgver}.tar.gz")
+# Replace 'SKIP' with the actual sha256sum of the release tarball before publishing.
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver" || exit
+  cargo build --release --offline
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver" || exit
+  install -Dm755 target/release/ferrumterm "$pkgdir/usr/bin/ferrumterm"
+  install -Dm644 packaging/debian/usr/share/applications/ferrumterm.desktop "$pkgdir/usr/share/applications/ferrumterm.desktop"
+  install -Dm644 packaging/debian/usr/share/icons/hicolor/256x256/apps/ferrumterm.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/ferrumterm.png"
+  install -Dm644 packaging/debian/usr/share/man/man1/ferrumterm.1.gz "$pkgdir/usr/share/man/man1/ferrumterm.1.gz"
+}
