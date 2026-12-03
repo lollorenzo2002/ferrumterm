@@ -92,8 +92,8 @@ impl SettingsWindow {
     /// condition D-15).
     pub fn save_to_config(&self) -> Result<AppConfig, SettingsError> {
         // Validate appearance settings before saving.
-        AppearanceSettings::with_font_size(self.appearance.font_size)?;
-        AppearanceSettings::with_opacity(self.appearance.opacity)?;
+        AppearanceSettings::with_font_size(self.appearance.font_size())?;
+        AppearanceSettings::with_opacity(self.appearance.opacity())?;
 
         Ok(AppConfig {
             appearance: self.appearance.clone(),
@@ -126,9 +126,21 @@ impl SettingsWindow {
             .open(&mut self.open)
             .show(ui.ctx(), |ui| {
                 ui.heading("Appearance");
-                ui.add(egui::DragValue::new(&mut self.appearance.font_size).prefix("Font size: "));
+                let mut font_size = self.appearance.font_size();
+                if ui
+                    .add(egui::DragValue::new(&mut font_size).prefix("Font size: "))
+                    .changed()
+                {
+                    let _ = self.appearance.set_font_size(font_size);
+                }
                 ui.label(format!("Theme: {:?}", self.appearance.colors));
-                ui.add(egui::DragValue::new(&mut self.appearance.opacity).prefix("Opacity: "));
+                let mut opacity = self.appearance.opacity();
+                if ui
+                    .add(egui::DragValue::new(&mut opacity).prefix("Opacity: "))
+                    .changed()
+                {
+                    let _ = self.appearance.set_opacity(opacity);
+                }
 
                 ui.separator();
                 ui.heading("Behavior");
@@ -193,8 +205,8 @@ mod tests {
         let appearance = AppearanceSettings::default();
 
         // Assert: sensible defaults
-        assert!(appearance.font_size > 0.0);
-        assert!(appearance.opacity >= 0.0 && appearance.opacity <= 1.0);
+        assert!(appearance.font_size() > 0.0);
+        assert!(appearance.opacity() >= 0.0 && appearance.opacity() <= 1.0);
     }
 
     #[test]
@@ -219,16 +231,19 @@ mod tests {
 
         // Assert: window still closed, defaults applied (config not mutated)
         assert!(!window.is_open());
-        assert!(window.appearance().font_size > 0.0);
+        assert!(window.appearance().font_size() > 0.0);
         assert_eq!(config, AppConfig::default());
 
         // Act: modify the editable copy, then save to a fresh config.
-        window.appearance.font_size = 16.0;
+        window
+            .appearance
+            .set_font_size(16.0)
+            .expect("valid font size");
         window.behavior.auto_reconnect = false;
         let saved = window.save_to_config().expect("save to config");
 
         // Assert: the saved config reflects the modifications.
-        assert_eq!(saved.appearance.font_size, 16.0);
+        assert_eq!(saved.appearance.font_size(), 16.0);
         assert!(!saved.behavior.auto_reconnect);
         // The source config is unchanged.
         assert_eq!(config, AppConfig::default());

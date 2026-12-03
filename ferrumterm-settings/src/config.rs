@@ -140,14 +140,19 @@ pub enum ColorTheme {
 /// Appearance settings: font size, color theme, opacity.
 ///
 /// `f32` fields prevent deriving `Eq`, so this uses `PartialEq` only.
+///
+/// `font_size` and `opacity` are private with validated accessors to enforce
+/// range invariants at the boundary (security condition D-15). serde can still
+/// populate private fields during deserialization, so [`validate`] must be
+/// called after [`toml::from_str`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppearanceSettings {
     /// UI font size in logical pixels.
-    pub font_size: f32,
+    font_size: f32,
     /// Color theme.
     pub colors: ColorTheme,
     /// Window opacity (0.0 = fully transparent, 1.0 = opaque).
-    pub opacity: f32,
+    opacity: f32,
 }
 
 impl Default for AppearanceSettings {
@@ -218,6 +223,36 @@ impl AppearanceSettings {
             )));
         }
         self.opacity = opacity;
+        Ok(())
+    }
+
+    /// Return the font size in logical pixels.
+    pub fn font_size(&self) -> f32 {
+        self.font_size
+    }
+
+    /// Return the window opacity (0.0 = fully transparent, 1.0 = opaque).
+    pub fn opacity(&self) -> f32 {
+        self.opacity
+    }
+
+    /// Validate both `font_size` and `opacity` are within their valid ranges.
+    ///
+    /// Called after TOML deserialization because serde can populate private
+    /// fields directly, bypassing the validated constructors and setters.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if !(FONT_SIZE_MIN..=FONT_SIZE_MAX).contains(&self.font_size) {
+            return Err(ConfigError::Validation(format!(
+                "font size {} is outside valid range {FONT_SIZE_MIN}..={FONT_SIZE_MAX}",
+                self.font_size
+            )));
+        }
+        if !(OPACITY_MIN..=OPACITY_MAX).contains(&self.opacity) {
+            return Err(ConfigError::Validation(format!(
+                "opacity {} is outside valid range {OPACITY_MIN}..={OPACITY_MAX}",
+                self.opacity
+            )));
+        }
         Ok(())
     }
 }
@@ -326,6 +361,9 @@ impl AppConfig {
         }
         let contents = fs::read_to_string(path).map_err(ConfigError::Io)?;
         let config: AppConfig = toml::from_str(&contents).map_err(ConfigError::TomlDe)?;
+        // Validate appearance settings after deserialization: serde can
+        // populate private fields directly, bypassing validated constructors.
+        config.appearance.validate()?;
         Ok(config)
     }
 
@@ -552,9 +590,9 @@ mod tests {
 
         // Assert
         assert_eq!(appearance, loaded);
-        assert_eq!(loaded.font_size, 16.0);
+        assert_eq!(loaded.font_size(), 16.0);
         assert!(matches!(loaded.colors, ColorTheme::Retro));
-        assert_eq!(loaded.opacity, 0.85);
+        assert_eq!(loaded.opacity(), 0.85);
     }
 
     #[test]
@@ -581,7 +619,10 @@ mod tests {
     fn app_config_appearance_behavior_round_trip_with_config() {
         // Arrange
         let mut config = AppConfig::default();
-        config.appearance.font_size = 18.0;
+        config
+            .appearance
+            .set_font_size(18.0)
+            .expect("valid font size");
         config.appearance.colors = ColorTheme::Light;
         config.behavior.startup_shell = "bash".to_string();
         config.behavior.auto_reconnect = false;
@@ -592,7 +633,7 @@ mod tests {
 
         // Assert
         assert_eq!(config, loaded);
-        assert_eq!(loaded.appearance.font_size, 18.0);
+        assert_eq!(loaded.appearance.font_size(), 18.0);
         assert!(matches!(loaded.appearance.colors, ColorTheme::Light));
         assert_eq!(loaded.behavior.startup_shell, "bash");
         assert!(!loaded.behavior.auto_reconnect);
@@ -681,7 +722,7 @@ mod tests {
         let appearance = AppearanceSettings::with_font_size(16.0).expect("valid font size");
 
         // Assert
-        assert_eq!(appearance.font_size, 16.0);
+        assert_eq!(appearance.font_size(), 16.0);
     }
 
     #[test]
@@ -715,7 +756,7 @@ mod tests {
         let appearance = AppearanceSettings::with_opacity(0.5).expect("valid opacity");
 
         // Assert
-        assert_eq!(appearance.opacity, 0.5);
+        assert_eq!(appearance.opacity(), 0.5);
     }
 
     #[test]
@@ -753,7 +794,7 @@ mod tests {
 
         // Assert
         assert!(result.is_ok());
-        assert_eq!(appearance.font_size, 18.0);
+        assert_eq!(appearance.font_size(), 18.0);
     }
 
     #[test]
@@ -766,7 +807,7 @@ mod tests {
 
         // Assert
         assert!(result.is_err());
-        assert_eq!(appearance.font_size, 14.0); // unchanged
+        assert_eq!(appearance.font_size(), 14.0); // unchanged
     }
 
     #[test]
@@ -779,7 +820,7 @@ mod tests {
 
         // Assert
         assert!(result.is_ok());
-        assert_eq!(appearance.opacity, 0.75);
+        assert_eq!(appearance.opacity(), 0.75);
     }
 
     #[test]
@@ -792,6 +833,72 @@ mod tests {
 
         // Assert
         assert!(result.is_err());
-        assert_eq!(appearance.opacity, 1.0); // unchanged
+        assert_eq!(appearance.opacity(), 1.0); // unchanged
+    }
+
+    // --- load_from() validation tests (out-of-range values rejected via TOML) ---
+
+    #[test]
+    fn app_config_load_from_rejects_out_of_range_font_size() {
+        // Arrange: serialize a default config with an out-of-range font_size
+        // (direct field access OK in test module; bypasses validated setter).
+        let dir = test_temp_dir();
+        fs::create_dir_all(&dir).expect("create test dir");
+        let path = dir.join("font-size-oom.toml");
+        let mut config = AppConfig::default();
+        config.appearance.font_size = 100.0; // out of range: > 72.0
+        let toml_content = toml::to_string(&config).expect("serialize config");
+        fs::write(&path, toml_content).expect("write toml file");
+
+        // Act
+        let result = AppConfig::load_from(&path);
+
+        // Assert: out-of-range font size is rejected after deserialization.
+        let _ = fs::remove_file(&path);
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), ConfigError::Validation(_)));
+    }
+
+    #[test]
+    fn app_config_load_from_rejects_out_of_range_opacity() {
+        // Arrange: serialize a default config with an out-of-range opacity.
+        let dir = test_temp_dir();
+        fs::create_dir_all(&dir).expect("create test dir");
+        let path = dir.join("opacity-oom.toml");
+        let mut config = AppConfig::default();
+        config.appearance.opacity = 1.5; // out of range: > 1.0
+        let toml_content = toml::to_string(&config).expect("serialize config");
+        fs::write(&path, toml_content).expect("write toml file");
+
+        // Act
+        let result = AppConfig::load_from(&path);
+
+        // Assert: out-of-range opacity is rejected after deserialization.
+        let _ = fs::remove_file(&path);
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), ConfigError::Validation(_)));
+    }
+
+    #[test]
+    fn app_config_load_from_accepts_valid_appearance_ranges() {
+        // Arrange: serialize a default config with boundary-valid values.
+        let dir = test_temp_dir();
+        fs::create_dir_all(&dir).expect("create test dir");
+        let path = dir.join("appearance-valid.toml");
+        let mut config = AppConfig::default();
+        config.appearance.font_size = 8.0; // min boundary
+        config.appearance.opacity = 0.0; // min boundary
+        let toml_content = toml::to_string(&config).expect("serialize config");
+        fs::write(&path, toml_content).expect("write toml file");
+
+        // Act
+        let result = AppConfig::load_from(&path);
+
+        // Assert: boundary values are accepted after deserialization.
+        let _ = fs::remove_file(&path);
+        assert!(result.is_ok());
+        let config = result.expect("load should succeed");
+        assert_eq!(config.appearance.font_size(), 8.0);
+        assert_eq!(config.appearance.opacity(), 0.0);
     }
 }
