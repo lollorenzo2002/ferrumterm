@@ -39,6 +39,32 @@ pub trait Pty: Send + Sync + std::fmt::Debug {
     fn is_closed(&self) -> bool;
 }
 
+/// A PTY that is always closed: reads return [`PtyError::Closed`], writes
+/// return [`PtyError::Closed`], and `is_closed` always returns `true`.
+///
+/// Used as a sentinel after [`Tab::close`] drops the live PTY so the child
+/// process and master fd are released while the `Tab` value remains valid.
+#[derive(Debug)]
+pub struct ClosedPty;
+
+impl Pty for ClosedPty {
+    fn read(&mut self, _buf: &mut [u8]) -> Result<usize, PtyError> {
+        Err(PtyError::Closed)
+    }
+
+    fn write(&mut self, _buf: &[u8]) -> Result<usize, PtyError> {
+        Err(PtyError::Closed)
+    }
+
+    fn resize(&mut self, _cols: u16, _rows: u16) -> Result<(), PtyError> {
+        Err(PtyError::Closed)
+    }
+
+    fn is_closed(&self) -> bool {
+        true
+    }
+}
+
 /// Spawn `command` with `args` inside a new PTY and return the master side.
 ///
 /// Platform-dispatched: uses [`UnixPty`] on Linux and [`WindowsPty`] on Windows.
@@ -56,17 +82,19 @@ pub fn spawn_pty(command: &str, args: &[&str]) -> Result<Box<dyn Pty>, PtyError>
 mod unix {
     use super::Pty;
     use super::PtyError;
-    use std::io::Read as IoRead;
-    use std::io::Write as IoWrite;
     use std::os::unix::io::AsRawFd;
     use std::os::unix::process::CommandExt;
 
     use pty::fork::Fork;
 
     /// Unix PTY implementation using the `pty` crate.
+    ///
+    /// The master fd is `dup()`ed during spawn so it remains valid after the
+    /// `Fork` value is dropped (`Fork::Drop` closes the original master fd).
+    /// The fd is closed when [`UnixPty`] is dropped.
     #[derive(Debug)]
     pub struct UnixPty {
-        master: pty::fork::Master,
+        master: std::os::unix::io::RawFd,
         pid: i32,
         closed: bool,
     }
@@ -78,15 +106,20 @@ mod unix {
 
             match &fork {
                 Fork::Parent(pid, master) => {
-                    // Child process is running; we hold the master fd.
-                    // `Master` is `Copy`, so we can duplicate the fd.
+                    // Duplicate the master fd so it stays open after `fork`
+                    // is dropped (`Fork::Drop` closes the original master fd
+                    // via `Descriptor::drop` -> `libc::close`).
+                    let fd = unsafe { libc::dup(master.as_raw_fd()) };
+                    if fd == -1 {
+                        return Err(PtyError::Spawn(std::io::Error::last_os_error().to_string()));
+                    }
                     Ok(Box::new(UnixPty {
-                        master: *master,
+                        master: fd,
                         pid: *pid,
                         closed: false,
                     }))
                 }
-                Fork::Child(_slave) => {
+                Fork::Child(_) => {
                     // We are in the child process after fork(). Replace this
                     // process with the requested command. Stdin/stdout/stderr
                     // have already been dup2'd to the slave PTY by `fork()`.
@@ -104,23 +137,41 @@ mod unix {
         }
     }
 
+    impl Drop for UnixPty {
+        fn drop(&mut self) {
+            if !self.closed {
+                let _ = unsafe { libc::close(self.master) };
+            }
+        }
+    }
+
     impl Pty for UnixPty {
         fn read(&mut self, buf: &mut [u8]) -> Result<usize, PtyError> {
             if self.closed {
                 return Err(PtyError::Closed);
             }
-            self.master
-                .read(buf)
-                .map_err(|e| PtyError::Read(e.to_string()))
+            unsafe {
+                match libc::read(
+                    self.master,
+                    buf.as_mut_ptr() as *mut libc::c_void,
+                    buf.len(),
+                ) {
+                    -1 => Err(PtyError::Read(std::io::Error::last_os_error().to_string())),
+                    len => Ok(len as usize),
+                }
+            }
         }
 
         fn write(&mut self, buf: &[u8]) -> Result<usize, PtyError> {
             if self.closed {
                 return Err(PtyError::Closed);
             }
-            self.master
-                .write(buf)
-                .map_err(|e| PtyError::Write(e.to_string()))
+            unsafe {
+                match libc::write(self.master, buf.as_ptr() as *const libc::c_void, buf.len()) {
+                    -1 => Err(PtyError::Write(std::io::Error::last_os_error().to_string())),
+                    ret => Ok(ret as usize),
+                }
+            }
         }
 
         fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
@@ -133,7 +184,7 @@ mod unix {
                 let winsize_ptr = winsize.as_mut_ptr();
                 (*winsize_ptr).ws_col = cols as libc::c_ushort;
                 (*winsize_ptr).ws_row = rows as libc::c_ushort;
-                let rc = ioctl(self.master.as_raw_fd(), TIOCSWINSZ, winsize_ptr);
+                let rc = ioctl(self.master, TIOCSWINSZ, winsize_ptr);
                 if rc == -1 {
                     return Err(PtyError::Resize(
                         std::io::Error::last_os_error().to_string(),

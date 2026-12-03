@@ -12,15 +12,17 @@ pub enum TabError {
     Spawn(String, #[source] PtyError),
     #[error("invalid command: {0}")]
     InvalidCommand(String),
+    #[error("failed to write input to PTY: {0}")]
+    WriteInput(#[source] PtyError),
 }
 
 /// A single terminal tab: a PTY child process paired with a terminal display.
 #[derive(Debug)]
 pub struct Tab {
-    pub id: Uuid,
-    pub title: String,
-    pub pty: Box<dyn Pty>,
-    pub terminal: Terminal,
+    id: Uuid,
+    title: String,
+    pty: Box<dyn Pty>,
+    terminal: Terminal,
     closed: bool,
 }
 
@@ -51,16 +53,41 @@ impl Tab {
         })
     }
 
-    /// Close the tab's PTY. After this, [`is_closed`] returns `true`.
+    /// Close the tab: drop the PTY child process and master fd.
+    ///
+    /// After this, [`is_closed`] returns `true` and the tab should be
+    /// removed from the app via [`crate::App::remove_tab`] or
+    /// [`crate::App::close_active_tab`].
     pub fn close(&mut self) {
         self.closed = true;
+        self.pty = Box::new(crate::pty::ClosedPty);
+    }
+
+    /// Read output from the PTY, feed it to the terminal, and return a
+    /// snapshot of the visible grid.
+    ///
+    /// Returns `None` when the PTY is closed or no output is available.
+    pub fn poll_output(&mut self) -> Option<String> {
+        let mut buf = [0u8; 4096];
+        let n = match self.pty.read(&mut buf) {
+            Ok(0) => return None,
+            Ok(n) => n,
+            Err(_) => return None,
+        };
+        self.terminal.feed(&buf[..n]);
+        Some(self.terminal.snapshot())
     }
 
     /// Write a character of input to the PTY (and queue it in the terminal).
-    pub fn write_input(&mut self, ch: char) {
+    ///
+    /// The character is UTF-8 encoded before being written. Errors are
+    /// propagated via [`TabError::WriteInput`].
+    pub fn write_input(&mut self, ch: char) -> Result<(), TabError> {
         self.terminal.write_input(ch);
-        let buf = [ch as u8];
-        let _ = self.pty.write(&buf);
+        let mut buf = [0u8; 4];
+        let n = ch.encode_utf8(&mut buf).len();
+        self.pty.write(&buf[..n]).map_err(TabError::WriteInput)?;
+        Ok(())
     }
 
     /// Return the current visible terminal grid as text.
@@ -116,27 +143,27 @@ mod tests {
 
     #[test]
     fn tab_write_input_and_snapshot_round_trip() {
-        // Spawn a long-running shell, write input, read the echo back,
-        // feed it to the terminal, and verify snapshot is non-empty.
+        // Spawn a long-running shell, write input via the public API, then
+        // poll output back through the PTY and verify the snapshot updates.
         let mut tab = Tab::new("sh -c \"cat\"").expect("spawn cat");
-        tab.write_input('h');
-        tab.write_input('i');
-        tab.write_input('\n');
+        tab.write_input('h').expect("write h");
+        tab.write_input('i').expect("write i");
+        tab.write_input('\n').expect("write newline");
 
         // Give the shell time to echo input back through the PTY.
         std::thread::sleep(std::time::Duration::from_millis(100));
 
-        // Read echoed output from the PTY master.
-        let mut buf = [0u8; 256];
-        let n = tab.pty.read(&mut buf).expect("read from pty");
-        if n > 0 {
-            // Feed the output into the terminal display.
-            tab.terminal.feed(&buf[..n]);
-            let snap = tab.snapshot();
-            assert!(!snap.is_empty(), "snapshot should be non-empty after feed");
+        // Poll echoed output from the PTY master via the public API.
+        let snap = tab.poll_output();
+        if let Some(snapshot) = snap {
+            assert!(
+                !snapshot.is_empty(),
+                "snapshot should be non-empty after poll_output"
+            );
         }
-        // If n == 0, the PTY echo may not have arrived yet; the round-trip
-        // logic (write → read → feed → snapshot) is still exercised.
+        // If poll_output returns None, the PTY echo may not have arrived yet;
+        // the round-trip logic (write_input → poll_output → snapshot) is
+        // still exercised through the public API.
     }
 
     #[test]
