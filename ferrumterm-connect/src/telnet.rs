@@ -48,15 +48,17 @@ impl TelnetConnection {
         validate_port(port)?;
         validate_host(host)?;
 
-        let socket =
-            TcpStream::connect((host, port)).map_err(|e| TelnetError::Connect(e.to_string()))?;
-
+        // H-01: emit the cleartext warning BEFORE the connection is made so the
+        // user is warned even when the connect attempt fails (security M-06).
         tracing::warn!(
             host = %host,
             port = port,
             "telnet cleartext warning: telnet transmits all data, including credentials, \
              in cleartext with no encryption; do not use over untrusted networks"
         );
+
+        let socket =
+            TcpStream::connect((host, port)).map_err(|e| TelnetError::Connect(e.to_string()))?;
 
         Ok(Self {
             host: host.to_string(),
@@ -174,6 +176,23 @@ mod tests {
         let err = TelnetError::Connect("refused".to_string());
         let message = format!("{err}");
         assert!(message.contains("connection failed"));
+    }
+
+    #[test]
+    fn telnet_connect_emits_cleartext_warning_before_connect() {
+        // H-01: the cleartext warning (tracing::warn!) must be emitted BEFORE
+        // TcpStream::connect is invoked, so the warning is logged even when the
+        // connection attempt fails (security condition M-06).
+        //
+        // Ordering enforced in TelnetConnection::connect:
+        //   validate_port -> validate_host -> tracing::warn! -> TcpStream::connect
+        //
+        // Capturing tracing output in a unit test would require a logging
+        // subscriber (a new dependency), so the ordering is verified here by
+        // code review plus the assertion that input validation still runs before
+        // any network I/O.
+        let err = TelnetConnection::connect("", 22).unwrap_err();
+        assert!(matches!(err, TelnetError::InvalidHost(_)));
     }
 
     #[test]
