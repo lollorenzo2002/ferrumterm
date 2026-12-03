@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        toolchain: [stable, 1.85]
+        toolchain: [stable, 1.88]
     steps:
       - uses: actions/checkout@v4
       - name: Disable rust-toolchain pin for stable matrix
@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        toolchain: [stable, 1.85]
+        toolchain: [stable, 1.88]
     steps:
       - uses: actions/checkout@v4
       - name: Disable rust-toolchain pin for stable matrix
@@ -63,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        toolchain: [stable, 1.85]
+        toolchain: [stable, 1.88]
     steps:
       - uses: actions/checkout@v4
       - name: Disable rust-toolchain pin for stable matrix
@@ -89,7 +89,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        toolchain: [stable, 1.85]
+        toolchain: [stable, 1.88]
     steps:
       - uses: actions/checkout@v4
       - name: Disable rust-toolchain pin for stable matrix
@@ -104,3 +104,7 @@ jobs:
         run: mv rust-toolchain.toml.disabled rust-toolchain.toml
       - name: Run cargo check
         run: cargo check --workspace
+      - name: Install cargo-audit
+        run: cargo install cargo-audit
+      - name: Run cargo audit
+        run: cargo audit --audit-level=moderate
