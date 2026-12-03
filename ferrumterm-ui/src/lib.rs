@@ -1,5 +1,9 @@
 //! FerrumTerm user interface.
 
+mod app;
+
+pub use app::App;
+
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};
