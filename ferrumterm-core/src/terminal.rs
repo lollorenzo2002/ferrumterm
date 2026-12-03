@@ -282,4 +282,32 @@ mod tests {
         // First 5 chars on row 0, next 5 on row 1
         assert!(snap.contains("abcde"));
     }
+
+    #[test]
+    fn terminal_resize_changes_grid_dimensions() {
+        // Arrange
+        let mut t = Terminal::new(10, 5);
+
+        // Act
+        t.resize(20, 10);
+
+        // Assert: dimensions updated and snapshot has 10 lines.
+        assert_eq!(t.size().cols, 20);
+        assert_eq!(t.size().rows, 10);
+        assert_eq!(t.snapshot().lines().count(), 10);
+    }
+
+    #[test]
+    fn terminal_feed_then_snapshot_contains_text() {
+        // Arrange
+        let mut t = Terminal::new(10, 5);
+
+        // Act
+        t.feed(b"hello\nworld");
+
+        // Assert: snapshot contains the fed text.
+        let snap = t.snapshot();
+        assert!(snap.contains("hello"));
+        assert!(snap.contains("world"));
+    }
 }

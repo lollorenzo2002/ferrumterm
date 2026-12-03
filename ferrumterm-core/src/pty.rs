@@ -275,5 +275,104 @@ mod windows {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pty_error_read_variant_display() {
+        // Arrange
+        let err = PtyError::Read("timeout".to_string());
+
+        // Act
+        let s = format!("{err}");
+
+        // Assert
+        assert!(s.contains("failed to read from PTY"));
+        assert!(s.contains("timeout"));
+    }
+
+    #[test]
+    fn pty_error_write_variant_display() {
+        // Arrange
+        let err = PtyError::Write("broken pipe".to_string());
+
+        // Act
+        let s = format!("{err}");
+
+        // Assert
+        assert!(s.contains("failed to write to PTY"));
+        assert!(s.contains("broken pipe"));
+    }
+
+    #[test]
+    fn pty_error_resize_variant_display() {
+        // Arrange
+        let err = PtyError::Resize("unsupported".to_string());
+
+        // Act
+        let s = format!("{err}");
+
+        // Assert
+        assert!(s.contains("failed to resize PTY"));
+        assert!(s.contains("unsupported"));
+    }
+
+    #[test]
+    fn pty_error_closed_variant_display() {
+        // Arrange
+        let err = PtyError::Closed;
+
+        // Act
+        let s = format!("{err}");
+
+        // Assert
+        assert_eq!(s, "PTY is closed");
+    }
+
+    #[test]
+    fn pty_read_returns_eof_after_child_exit() {
+        // Arrange: spawn a quick-exit command so the child exits immediately.
+        let mut pty = spawn_pty("sh", &["-c", "exit 0"]).expect("spawn quick-exit sh");
+
+        // Act
+        let mut buf = [0u8; 4096];
+        let result = pty.read(&mut buf);
+
+        // Assert: on Linux, once the child exits and the slave PTY closes,
+        // reading the master yields EIO, which maps to PtyError::Read.
+        assert!(
+            matches!(result, Err(PtyError::Read(_))),
+            "read after child exit: {result:?}"
+        );
+    }
+
+    #[test]
+    fn pty_resize_sets_dimensions() {
+        // Arrange: spawn a live command and resize it.
+        let mut pty = spawn_pty("sh", &["-c", "sleep 30"]).expect("spawn live sh");
+
+        // Act
+        let result = pty.resize(80, 24);
+
+        // Assert: resize succeeds on a live PTY.
+        assert!(result.is_ok(), "resize should not error: {result:?}");
+    }
+
+    #[test]
+    fn pty_closed_pty_variant_returns_closed_errors() {
+        // Arrange: a ClosedPty sentinel.
+        let mut pty = ClosedPty;
+        let mut buf = [0u8; 8];
+
+        // Act / Assert: every operation on a ClosedPty returns PtyError::Closed,
+        // and is_closed is always true.
+        assert!(matches!(pty.read(&mut buf), Err(PtyError::Closed)));
+        assert!(matches!(pty.write(&buf), Err(PtyError::Closed)));
+        assert!(matches!(pty.resize(10, 10), Err(PtyError::Closed)));
+        assert!(pty.is_closed());
+    }
+}
+
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 compile_error!("ferrumterm-core only supports Linux and Windows");

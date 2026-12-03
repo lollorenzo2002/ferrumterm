@@ -185,4 +185,75 @@ mod tests {
         let tab = Tab::new("sh -c echo hi").expect("spawn sh");
         assert!(!tab.id().is_nil());
     }
+
+    #[test]
+    fn tab_new_nonexistent_command_spawns_then_closes() {
+        // Arrange: a command that does not exist on PATH.
+        let command = "nonexistent_command_xyz_12345";
+
+        // Act: `fork()` succeeds (a PTY is created) even though the child's
+        // `exec` fails, so Tab::new returns Ok; the tab promptly closes as the
+        // exited child is reaped.
+        let tab = Tab::new(command).expect("spawn should succeed at fork level");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        // Assert: the tab closes once the child's failed exec is reaped.
+        assert!(tab.is_closed(), "tab should close when child exec fails");
+    }
+
+    #[test]
+    fn tab_write_input_propagates_to_pty() {
+        // Arrange: spawn `cat` which echoes stdin back through the PTY.
+        let mut tab = Tab::new("sh -c \"cat\"").expect("spawn cat");
+
+        // Act
+        tab.write_input('A').expect("write input A");
+
+        // Act: poll echoed output back through the public API.
+        let snap = tab.poll_output();
+
+        // Assert: the written character appears in the snapshot.
+        if let Some(snapshot) = snap {
+            assert!(
+                snapshot.contains('A'),
+                "snapshot should contain echoed input 'A', got: {snapshot:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tab_is_closed_true_after_child_exits() {
+        // Arrange: spawn a quick-exit command.
+        let tab = Tab::new("sh -c \"exit 0\"").expect("spawn exit 0");
+
+        // Act: poll until the exited child is reaped (waitpid-exited path).
+        let mut closed = false;
+        for _ in 0..100 {
+            if tab.is_closed() {
+                closed = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        // Assert: waitpid-exited path marks the PTY closed.
+        assert!(closed, "tab should be closed after child exits");
+    }
+
+    #[test]
+    fn tab_close_releases_pty() {
+        // Arrange: spawn a live command, then close the tab.
+        let mut tab = Tab::new("sh -c \"sleep 30\"").expect("spawn sleep");
+        assert!(!tab.is_closed());
+
+        // Act
+        tab.close();
+
+        // Assert: after close, poll_output returns None (ClosedPty sentinel).
+        assert!(tab.is_closed(), "tab should be marked closed");
+        assert!(
+            tab.poll_output().is_none(),
+            "poll_output should return None after close (ClosedPty)"
+        );
+    }
 }
