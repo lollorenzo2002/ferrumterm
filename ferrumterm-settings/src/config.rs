@@ -71,6 +71,59 @@ pub struct SessionConfig {
     pub folder: String,
 }
 
+/// Serial parity setting for a saved serial connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SerialParity {
+    /// No parity bit.
+    None,
+    /// Even parity.
+    Even,
+    /// Odd parity.
+    Odd,
+}
+
+/// Serial newline mode for a saved serial connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SerialNewline {
+    /// Carriage return only (`\r`).
+    Cr,
+    /// Line feed only (`\n`).
+    Lf,
+    /// Carriage return + line feed (`\r\n`).
+    CrLf,
+}
+
+/// A serializable saved serial connection configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SerialConnectionConfig {
+    /// Serial port name (e.g. `/dev/ttyS0` or `COM1`).
+    pub port: String,
+    /// Baud rate (9600..=115200+).
+    pub baud: u32,
+    /// Parity setting.
+    pub parity: SerialParity,
+    /// Newline translation mode.
+    pub newline: SerialNewline,
+    /// Whether hex view is enabled.
+    pub hex_view: bool,
+}
+
+/// A serializable saved telnet connection configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelnetConnectionConfig {
+    /// Remote host.
+    pub host: String,
+    /// Telnet port (1..=65535).
+    pub port: u16,
+}
+
+/// A serializable saved tmux session configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TmuxConnectionConfig {
+    /// tmux session name.
+    pub session: String,
+}
+
 /// A serializable color theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColorTheme {
@@ -139,6 +192,12 @@ pub struct AppConfig {
     pub active_workspace: usize,
     /// All saved SSH sessions.
     pub sessions: Vec<SessionConfig>,
+    /// All saved serial connections.
+    pub serial_connections: Vec<SerialConnectionConfig>,
+    /// All saved telnet connections.
+    pub telnet_connections: Vec<TelnetConnectionConfig>,
+    /// All saved tmux sessions.
+    pub tmux_connections: Vec<TmuxConnectionConfig>,
     /// Appearance settings (font size, colors, opacity).
     pub appearance: AppearanceSettings,
     /// Behavior settings (startup shell, quake hotkey, auto-reconnect).
@@ -151,6 +210,9 @@ impl Default for AppConfig {
             workspaces: vec![WorkspaceConfig::empty()],
             active_workspace: 0,
             sessions: Vec::new(),
+            serial_connections: Vec::new(),
+            telnet_connections: Vec::new(),
+            tmux_connections: Vec::new(),
             appearance: AppearanceSettings::default(),
             behavior: BehaviorSettings::default(),
         }
@@ -470,5 +532,82 @@ mod tests {
         assert!(matches!(loaded.appearance.colors, ColorTheme::Light));
         assert_eq!(loaded.behavior.startup_shell, "bash");
         assert!(!loaded.behavior.auto_reconnect);
+    }
+
+    #[test]
+    fn serial_connection_config_serializes() {
+        // Arrange
+        let config = SerialConnectionConfig {
+            port: "/dev/ttyUSB0".to_string(),
+            baud: 115200,
+            parity: SerialParity::Even,
+            newline: SerialNewline::CrLf,
+            hex_view: true,
+        };
+
+        // Act
+        let toml_string = toml::to_string(&config).expect("serialize serial config");
+        let loaded: SerialConnectionConfig =
+            toml::from_str(&toml_string).expect("deserialize serial config");
+
+        // Assert
+        assert_eq!(config, loaded);
+        assert_eq!(loaded.port, "/dev/ttyUSB0");
+        assert_eq!(loaded.baud, 115200);
+        assert!(matches!(loaded.parity, SerialParity::Even));
+        assert!(matches!(loaded.newline, SerialNewline::CrLf));
+        assert!(loaded.hex_view);
+    }
+
+    #[test]
+    fn telnet_connection_config_serializes() {
+        // Arrange
+        let config = TelnetConnectionConfig {
+            host: "example.com".to_string(),
+            port: 2222,
+        };
+
+        // Act
+        let toml_string = toml::to_string(&config).expect("serialize telnet config");
+        let loaded: TelnetConnectionConfig =
+            toml::from_str(&toml_string).expect("deserialize telnet config");
+
+        // Assert
+        assert_eq!(config, loaded);
+        assert_eq!(loaded.host, "example.com");
+        assert_eq!(loaded.port, 2222);
+    }
+
+    #[test]
+    fn app_config_serial_telnet_tmux_round_trip() {
+        // Arrange
+        let mut config = AppConfig::default();
+        config.serial_connections.push(SerialConnectionConfig {
+            port: "/dev/ttyS0".to_string(),
+            baud: 9600,
+            parity: SerialParity::None,
+            newline: SerialNewline::Lf,
+            hex_view: false,
+        });
+        config.telnet_connections.push(TelnetConnectionConfig {
+            host: "localhost".to_string(),
+            port: 23,
+        });
+        config.tmux_connections.push(TmuxConnectionConfig {
+            session: "dev".to_string(),
+        });
+
+        // Act
+        let toml_string = toml::to_string(&config).expect("serialize config");
+        let loaded: AppConfig = toml::from_str(&toml_string).expect("deserialize config");
+
+        // Assert
+        assert_eq!(config, loaded);
+        assert_eq!(loaded.serial_connections.len(), 1);
+        assert_eq!(loaded.telnet_connections.len(), 1);
+        assert_eq!(loaded.tmux_connections.len(), 1);
+        assert_eq!(loaded.serial_connections[0].port, "/dev/ttyS0");
+        assert_eq!(loaded.telnet_connections[0].host, "localhost");
+        assert_eq!(loaded.tmux_connections[0].session, "dev");
     }
 }

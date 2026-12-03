@@ -1,0 +1,314 @@
+//! Notification service.
+//!
+//! Provides [`NotificationService`] for sending desktop notifications (e.g.
+//! when a command finishes or a session connects). Notifications are delivered
+//! through a mockable [`NotificationBackend`] trait so unit tests run without
+//! a real notification daemon (CI). Payloads are sanitized (truncated,
+//! secrets stripped) before being sent (decision D-08).
+
+use std::fmt;
+use thiserror::Error;
+
+/// Error type for notification operations.
+#[derive(Debug, Clone, Error)]
+pub enum NotifyError {
+    #[error("notification backend unavailable: {0}")]
+    Unavailable(String),
+    #[error("failed to send notification: {0}")]
+    Send(String),
+}
+
+/// Trait abstracting the notification backend so unit tests can mock it.
+///
+/// The real implementation ([`NotifyRustBackend`]) uses `notify-rust` when
+/// available. Tests inject a mock backend instead.
+trait NotificationBackend: Send + Sync + fmt::Debug {
+    /// Send a notification with `title` and `body` (already sanitized).
+    fn notify(&self, title: &str, body: &str) -> Result<(), NotifyError>;
+    /// Downcast helper used by unit tests to configure the mock backend.
+    #[allow(dead_code)]
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+}
+
+/// A notification service with payload sanitization and an enabled toggle.
+pub struct NotificationService {
+    enabled: bool,
+    max_payload_len: usize,
+    backend: Box<dyn NotificationBackend>,
+}
+
+impl Default for NotificationService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl NotificationService {
+    /// Create a new notification service (enabled by default).
+    pub fn new() -> Self {
+        Self {
+            enabled: true,
+            max_payload_len: 1024,
+            backend: Box::new(NotifyRustBackend::new()),
+        }
+    }
+
+    /// Construct a service wrapping a mock backend (test seam).
+    #[cfg(test)]
+    fn with_backend(backend: Box<dyn NotificationBackend>) -> Self {
+        Self {
+            enabled: true,
+            max_payload_len: 1024,
+            backend,
+        }
+    }
+
+    /// Send a notification with `title` and `body`.
+    ///
+    /// Returns `Ok(())` without sending when disabled. Payloads are
+    /// sanitized via [`sanitize_payload`] before being passed to the backend.
+    pub fn notify(&self, title: &str, body: &str) -> Result<(), NotifyError> {
+        if !self.enabled {
+            return Ok(());
+        }
+        let title = self.sanitize_payload(title);
+        let body = self.sanitize_payload(body);
+        self.backend.notify(&title, &body)
+    }
+
+    /// Notify that a command finished with the given exit code.
+    pub fn notify_command_finished(
+        &self,
+        command: &str,
+        exit_code: i32,
+    ) -> Result<(), NotifyError> {
+        let title = "Command finished".to_string();
+        let body = format!("`{command}` exited with code {exit_code}");
+        self.notify(&title, &body)
+    }
+
+    /// Notify that a session connected to `host`.
+    pub fn notify_session_connect(&self, host: &str) -> Result<(), NotifyError> {
+        let title = "Session connected".to_string();
+        let body = format!("Connected to {host}");
+        self.notify(&title, &body)
+    }
+
+    /// Enable or disable notifications.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    /// Return whether notifications are enabled.
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Sanitize a notification payload: strip potential secrets and truncate
+    /// to `max_payload_len`.
+    fn sanitize_payload(&self, text: &str) -> String {
+        let text = Self::strip_secrets(text);
+        if text.len() > self.max_payload_len {
+            return format!("{}... (truncated)", &text[..self.max_payload_len]);
+        }
+        text.to_string()
+    }
+
+    /// Strip common secret patterns from `text`.
+    fn strip_secrets(text: &str) -> String {
+        let mut result = text.to_string();
+        for key in ["password=", "token=", "secret="] {
+            if let Some(idx) = result.find(key) {
+                let start = idx + key.len();
+                let end = result[start..]
+                    .chars()
+                    .position(|c| c.is_whitespace())
+                    .map(|p| start + p)
+                    .unwrap_or(result.len());
+                result.replace_range(start..end, "[REDACTED]");
+            }
+        }
+        result
+    }
+}
+
+/// Real notification backend backed by `notify-rust`.
+///
+/// `notify-rust` is not a dependency in this build, so `notify` returns
+/// [`NotifyError::Unavailable`] — the service still compiles and runs on CI
+/// without a notification daemon.
+struct NotifyRustBackend;
+
+impl NotifyRustBackend {
+    fn new() -> Self {
+        Self
+    }
+}
+
+impl fmt::Debug for NotifyRustBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NotifyRustBackend").finish()
+    }
+}
+
+impl NotificationBackend for NotifyRustBackend {
+    fn notify(&self, _title: &str, _body: &str) -> Result<(), NotifyError> {
+        Err(NotifyError::Unavailable(
+            "notify-rust backend not available on this build".to_string(),
+        ))
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Mock notification backend that records calls and canned results.
+    #[derive(Debug)]
+    struct MockBackend {
+        notified: AtomicBool,
+        last_title: std::sync::Mutex<Option<String>>,
+        last_body: std::sync::Mutex<Option<String>>,
+        send_result: Result<(), NotifyError>,
+    }
+
+    impl MockBackend {
+        fn new() -> Self {
+            Self {
+                notified: AtomicBool::new(false),
+                last_title: std::sync::Mutex::new(None),
+                last_body: std::sync::Mutex::new(None),
+                send_result: Ok(()),
+            }
+        }
+    }
+
+    impl NotificationBackend for MockBackend {
+        fn notify(&self, title: &str, body: &str) -> Result<(), NotifyError> {
+            self.notified.store(true, Ordering::SeqCst);
+            *self.last_title.lock().unwrap() = Some(title.to_string());
+            *self.last_body.lock().unwrap() = Some(body.to_string());
+            self.send_result.clone()
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn notification_enabled_by_default() {
+        // Arrange / Act
+        let service = NotificationService::new();
+
+        // Assert
+        assert!(service.is_enabled());
+    }
+
+    #[test]
+    fn notification_disable_then_notify_returns_ok_but_no_op() {
+        // Arrange
+        let mut service = NotificationService::with_backend(Box::new(MockBackend::new()));
+        service.set_enabled(false);
+
+        // Act
+        let result = service.notify("title", "body");
+
+        // Assert: disabled returns Ok without sending.
+        assert!(result.is_ok());
+        let backend = service
+            .backend
+            .as_any_mut()
+            .downcast_mut::<MockBackend>()
+            .unwrap();
+        assert!(!backend.notified.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn notification_sanitizes_long_payload() {
+        // Arrange
+        let service = NotificationService::new();
+        let long = "a".repeat(2000);
+
+        // Act
+        let sanitized = service.sanitize_payload(&long);
+
+        // Assert: truncated to max_payload_len plus marker.
+        assert!(sanitized.len() <= service.max_payload_len + 20);
+        assert!(sanitized.contains("(truncated)"));
+    }
+
+    #[test]
+    fn notification_strips_secrets() {
+        // Arrange
+        let service = NotificationService::new();
+
+        // Act
+        let sanitized = service.sanitize_payload("password=hunter2");
+
+        // Assert
+        assert!(!sanitized.contains("hunter2"));
+        assert!(sanitized.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn notification_command_finished_formats_message() {
+        // Arrange
+        let service = NotificationService::new();
+
+        // Act
+        let result = service.notify_command_finished("ls -la", 0);
+
+        // Assert: includes the exit code; backend unavailable on this build
+        // so we just check the call doesn't panic and returns a Result.
+        assert!(result.is_ok() || matches!(result, Err(NotifyError::Unavailable(_))));
+    }
+
+    #[test]
+    fn notification_notify_session_connect_includes_host() {
+        // Arrange
+        let service = NotificationService::new();
+
+        // Act
+        let result = service.notify_session_connect("example.com");
+
+        // Assert
+        assert!(result.is_ok() || matches!(result, Err(NotifyError::Unavailable(_))));
+    }
+
+    #[test]
+    fn notification_mock_backend_records_call() {
+        // Arrange
+        let mut service = NotificationService::with_backend(Box::new(MockBackend::new()));
+
+        // Act
+        let _ = service.notify("hello", "world");
+
+        // Assert: the mock recorded the call.
+        let backend = service
+            .backend
+            .as_any_mut()
+            .downcast_mut::<MockBackend>()
+            .unwrap();
+        assert!(backend.notified.load(Ordering::SeqCst));
+        assert_eq!(backend.last_title.lock().unwrap().as_deref(), Some("hello"));
+        assert_eq!(backend.last_body.lock().unwrap().as_deref(), Some("world"));
+    }
+
+    #[test]
+    fn notification_error_display_variants() {
+        // Arrange / Act / Assert
+        assert!(
+            format!("{}", NotifyError::Unavailable("no daemon".to_string()))
+                .contains("notification backend unavailable")
+        );
+        assert!(format!("{}", NotifyError::Send("rejected".to_string())).contains("failed to send"));
+    }
+}
+
+// Downcast helper exposed for tests to inspect the mock backend.

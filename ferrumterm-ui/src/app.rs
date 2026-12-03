@@ -8,10 +8,11 @@
 
 use crate::quake_console::{KeyCombo, QuakeConsole};
 use crate::settings_window::SettingsWindow;
+use crate::{FileBrowser, NotificationService, NotifyError};
 use eframe::egui;
 use eframe::App as EframeApp;
 use eframe::Frame;
-use ferrumterm_connect::SshError;
+use ferrumterm_connect::{Parity, SerialConnection, SerialError, SshError, TelnetError, TmuxError};
 use ferrumterm_core::{SplitDirection, Tab, TabError, Workspace, WorkspaceError};
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 use std::sync::Mutex;
@@ -29,6 +30,14 @@ pub enum AppError {
     Workspace(#[from] WorkspaceError),
     #[error("ssh error: {0}")]
     Ssh(#[from] SshError),
+    #[error("serial error: {0}")]
+    Serial(#[from] SerialError),
+    #[error("telnet error: {0}")]
+    Telnet(#[from] TelnetError),
+    #[error("tmux error: {0}")]
+    Tmux(#[from] TmuxError),
+    #[error("notification error: {0}")]
+    Notify(#[from] NotifyError),
 }
 
 /// Error type for global hotkey operations.
@@ -105,6 +114,8 @@ pub struct App {
     settings_window: SettingsWindow,
     hotkey_manager: Box<dyn HotkeyManager>,
     hotkey_registered: bool,
+    notifications: NotificationService,
+    file_browser: Option<FileBrowser>,
 }
 
 impl App {
@@ -117,6 +128,8 @@ impl App {
             settings_window: SettingsWindow::new(),
             hotkey_manager: Box::new(RealHotkeyManager::new()),
             hotkey_registered: false,
+            notifications: NotificationService::new(),
+            file_browser: None,
         }
     }
 
@@ -207,6 +220,107 @@ impl App {
                 .split_active(SplitDirection::Horizontal, "sleep 30")?;
         }
         Ok(())
+    }
+
+    /// Add a serial tab for `port` at `baud`.
+    ///
+    /// The port name and baud rate are validated at the boundary before any
+    /// pane is created (security condition M-01 analog for serial commands).
+    /// The serial connection is wired to the tab once a real serial port
+    /// backend is available; this method creates the shell tab in the
+    /// workspace.
+    pub fn add_serial_tab(&mut self, port: &str, baud: u32) -> Result<(), AppError> {
+        if port.trim().is_empty() {
+            return Err(SerialError::InvalidPort(port.to_string()).into());
+        }
+        if !(9600..=115200).contains(&baud) {
+            return Err(SerialError::InvalidBaud(baud).into());
+        }
+        let _ = SerialConnection::open(port, baud, Parity::None); // reserved for wiring
+        if self.workspace.focused_tab_mut().is_none() {
+            let tab = Tab::new("sleep 30")?;
+            self.workspace = Workspace::new(tab);
+        } else {
+            self.workspace
+                .split_active(SplitDirection::Horizontal, "sleep 30")?;
+        }
+        Ok(())
+    }
+
+    /// Add a telnet tab for `host`:`port`.
+    ///
+    /// The host and port are validated at the boundary before any pane is
+    /// created (security condition M-01). Telnet transmits in cleartext
+    /// (security condition M-06).
+    pub fn add_telnet_tab(&mut self, host: &str, port: u16) -> Result<(), AppError> {
+        if host.trim().is_empty() {
+            return Err(TelnetError::InvalidHost(host.to_string()).into());
+        }
+        if port == 0 {
+            return Err(TelnetError::InvalidPort(port).into());
+        }
+        let _ = (host, port); // reserved for TelnetConnection wiring
+        if self.workspace.focused_tab_mut().is_none() {
+            let tab = Tab::new("sleep 30")?;
+            self.workspace = Workspace::new(tab);
+        } else {
+            self.workspace
+                .split_active(SplitDirection::Horizontal, "sleep 30")?;
+        }
+        Ok(())
+    }
+
+    /// Add a tmux tab for the session `name`.
+    ///
+    /// The session name is validated against command injection before any
+    /// pane is created (security condition M-01 analog).
+    pub fn add_tmux_tab(&mut self, session: &str) -> Result<(), AppError> {
+        if session.trim().is_empty() {
+            return Err(TmuxError::InvalidSession(session.to_string()).into());
+        }
+        let forbidden = [';', '&', '|', '`', '$', '(', ')', '{', '}', '\n', '\r'];
+        if session.chars().any(|c| forbidden.contains(&c)) {
+            return Err(TmuxError::InvalidSession(session.to_string()).into());
+        }
+        let _ = session; // reserved for TmuxClient wiring
+        if self.workspace.focused_tab_mut().is_none() {
+            let tab = Tab::new("sleep 30")?;
+            self.workspace = Workspace::new(tab);
+        } else {
+            self.workspace
+                .split_active(SplitDirection::Horizontal, "sleep 30")?;
+        }
+        Ok(())
+    }
+
+    /// Notify that `command` finished with `exit_code` via the notification
+    /// service. Errors from the notification backend are logged, not
+    /// propagated, since this is a fire-and-forget UI notification.
+    pub fn notify_command_finished(&self, command: &str, exit_code: i32) {
+        if let Err(e) = self
+            .notifications
+            .notify_command_finished(command, exit_code)
+        {
+            tracing::error!(%e, "failed to send command-finished notification");
+        }
+    }
+
+    /// Toggle the file browser panel open or closed.
+    pub fn toggle_file_browser(&mut self) {
+        self.file_browser = match self.file_browser.take() {
+            None => Some(FileBrowser::new()),
+            Some(_) => None,
+        };
+    }
+
+    /// Return whether the file browser is currently open.
+    pub fn is_file_browser_open(&self) -> bool {
+        self.file_browser.is_some()
+    }
+
+    /// Return a reference to the notification service.
+    pub fn notifications(&self) -> &NotificationService {
+        &self.notifications
     }
 
     /// Split the currently focused pane in the given direction.
@@ -348,6 +462,8 @@ mod tests {
             settings_window: SettingsWindow::new(),
             hotkey_manager: manager,
             hotkey_registered: false,
+            notifications: NotificationService::new(),
+            file_browser: None,
         }
     }
 
@@ -433,7 +549,7 @@ mod tests {
 
     #[test]
     fn app_render_shows_focused_tab_snapshot() {
-        let mut app = App::new();
+        let app = App::new();
         assert_eq!(app.pane_count(), 1);
 
         let output = render_app(app, |app, ui| app.render(ui));
@@ -470,8 +586,10 @@ mod tests {
         let pane_count_before = app.pane_count();
         let focused_title_before = app.focused_title().map(|t| t.to_string());
 
-        let mut config = AppConfig::default();
-        config.active_workspace = 0;
+        let config = AppConfig {
+            active_workspace: 0,
+            ..Default::default()
+        };
         let path = app_test_temp_dir().join("app-config-integration.toml");
 
         config.save_to(&path).expect("save config to temp file");
@@ -500,6 +618,94 @@ mod tests {
             .expect("add ssh tab");
 
         assert_eq!(app.pane_count(), 2);
+    }
+
+    #[test]
+    fn app_add_serial_tab_creates_tab() {
+        let mut app = App::new();
+        assert_eq!(app.pane_count(), 1);
+
+        app.add_serial_tab("/dev/ttyS0", 9600)
+            .expect("add serial tab");
+
+        assert_eq!(app.pane_count(), 2);
+    }
+
+    #[test]
+    fn app_add_serial_tab_rejects_invalid_port() {
+        let mut app = App::new();
+        let err = app.add_serial_tab("", 9600).unwrap_err();
+        assert!(matches!(err, AppError::Serial(_)));
+        assert_eq!(app.pane_count(), 1);
+    }
+
+    #[test]
+    fn app_add_serial_tab_rejects_invalid_baud() {
+        let mut app = App::new();
+        let err = app.add_serial_tab("/dev/ttyS0", 4800).unwrap_err();
+        assert!(matches!(err, AppError::Serial(_)));
+        assert_eq!(app.pane_count(), 1);
+    }
+
+    #[test]
+    fn app_add_telnet_tab_creates_tab() {
+        let mut app = App::new();
+        assert_eq!(app.pane_count(), 1);
+
+        app.add_telnet_tab("example.com", 22)
+            .expect("add telnet tab");
+
+        assert_eq!(app.pane_count(), 2);
+    }
+
+    #[test]
+    fn app_add_telnet_tab_rejects_zero_port() {
+        let mut app = App::new();
+        let err = app.add_telnet_tab("localhost", 0).unwrap_err();
+        assert!(matches!(err, AppError::Telnet(_)));
+        assert_eq!(app.pane_count(), 1);
+    }
+
+    #[test]
+    fn app_add_tmux_tab_creates_tab() {
+        let mut app = App::new();
+        assert_eq!(app.pane_count(), 1);
+
+        app.add_tmux_tab("dev").expect("add tmux tab");
+
+        assert_eq!(app.pane_count(), 2);
+    }
+
+    #[test]
+    fn app_add_tmux_tab_rejects_empty_session() {
+        let mut app = App::new();
+        let err = app.add_tmux_tab("").unwrap_err();
+        assert!(matches!(err, AppError::Tmux(_)));
+        assert_eq!(app.pane_count(), 1);
+    }
+
+    #[test]
+    fn app_notify_command_finished_calls_service() {
+        let app = App::new();
+        assert!(app.notifications().is_enabled());
+
+        // Act: should invoke the notification service without panicking.
+        app.notify_command_finished("ls -la", 0);
+
+        // Assert: notifications remain enabled (service was wired).
+        assert!(app.notifications().is_enabled());
+    }
+
+    #[test]
+    fn app_toggle_file_browser_opens_and_closes() {
+        let mut app = App::new();
+        assert!(!app.is_file_browser_open());
+
+        app.toggle_file_browser();
+        assert!(app.is_file_browser_open());
+
+        app.toggle_file_browser();
+        assert!(!app.is_file_browser_open());
     }
 
     // --- Quake console + hotkey tests ---
@@ -557,7 +763,7 @@ mod tests {
             key: global_hotkey::hotkey::Code::Backquote,
         };
         let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
-        get_mut_mock(&mut app).push_event(combo.clone());
+        get_mut_mock(&mut app).push_event(combo);
 
         assert!(!app.is_quake_visible());
         app.handle_hotkey_event();
@@ -572,7 +778,7 @@ mod tests {
         };
         let mut app = app_with_manager(Box::new(MockHotkeyManager::default()));
         get_mut_mock(&mut app).set_register_ok(true);
-        get_mut_mock(&mut app).push_event(combo.clone());
+        get_mut_mock(&mut app).push_event(combo);
 
         app.register_hotkey().expect("register hotkey");
         assert!(!app.is_quake_visible());

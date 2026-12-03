@@ -4,7 +4,8 @@ mod config;
 
 pub use config::{
     AppConfig, AppearanceSettings, BehaviorSettings, ColorTheme, ConfigError, PaneConfig,
-    SessionConfig, WorkspaceConfig,
+    SerialConnectionConfig, SerialNewline, SerialParity, SessionConfig, TelnetConnectionConfig,
+    TmuxConnectionConfig, WorkspaceConfig,
 };
 
 #[cfg(test)]

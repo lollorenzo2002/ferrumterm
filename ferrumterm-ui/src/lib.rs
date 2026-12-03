@@ -1,12 +1,16 @@
 //! FerrumTerm user interface.
 
 mod app;
+mod file_browser;
+mod notifications;
 mod quake_console;
 mod settings_window;
 mod split_pane;
 
 pub use app::App;
 pub use ferrumterm_settings::{AppearanceSettings, BehaviorSettings, ColorTheme};
+pub use file_browser::FileBrowser;
+pub use notifications::{NotificationService, NotifyError};
 pub use quake_console::{KeyCombo, QuakeConsole};
 pub use settings_window::{ConnectionSummary, SettingsWindow};
 pub use split_pane::{SplitPane, TabBar};
