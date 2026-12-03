@@ -2,6 +2,20 @@
 name = "ferrumterm-core"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.85"
 
 [dependencies]
+zellij-terminal = { version = "0.46", optional = true }
+pty = { version = "0.2", optional = true }
+conpty = { version = "0.7", optional = true }
+uuid = { version = "=1.26.1", features = ["v4"] }
+thiserror = "1.0"
+tracing = "0.1"
+
+[features]
+default = []
+unix = ["zellij-terminal", "pty"]
+windows = ["zellij-terminal", "conpty"]
+
+[dev-dependencies]
+tempfile = "3.12"

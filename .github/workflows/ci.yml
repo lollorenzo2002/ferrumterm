@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fmt:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        toolchain: [stable, 1.85]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disable rust-toolchain pin for stable matrix
+        if: matrix.toolchain == 'stable'
+        run: mv rust-toolchain.toml rust-toolchain.toml.disabled
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: rustfmt
+      - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
+        run: mv rust-toolchain.toml.disabled rust-toolchain.toml
+      - name: Run cargo fmt --check
+        run: cargo fmt --check --workspace
+
+  clippy:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        toolchain: [stable, 1.85]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disable rust-toolchain pin for stable matrix
+        if: matrix.toolchain == 'stable'
+        run: mv rust-toolchain.toml rust-toolchain.toml.disabled
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: clippy
+      - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
+        run: mv rust-toolchain.toml.disabled rust-toolchain.toml
+      - name: Run cargo clippy
+        run: cargo clippy --workspace -- -D warnings
+
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        toolchain: [stable, 1.85]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disable rust-toolchain pin for stable matrix
+        if: matrix.toolchain == 'stable'
+        run: mv rust-toolchain.toml rust-toolchain.toml.disabled
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
+        run: mv rust-toolchain.toml.disabled rust-toolchain.toml
+      - name: Run cargo test
+        run: cargo test --workspace
+      - name: Install cargo-llvm-cov
+        run: cargo install cargo-llvm-cov
+      - name: Run coverage with 80% gate
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
+
+  check:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        toolchain: [stable, 1.85]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disable rust-toolchain pin for stable matrix
+        if: matrix.toolchain == 'stable'
+        run: mv rust-toolchain.toml rust-toolchain.toml.disabled
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
+        run: mv rust-toolchain.toml.disabled rust-toolchain.toml
+      - name: Run cargo check
+        run: cargo check --workspace

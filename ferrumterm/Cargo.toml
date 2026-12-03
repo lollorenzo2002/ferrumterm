@@ -2,10 +2,15 @@
 name = "ferrumterm"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.85"
 
 [[bin]]
 name = "ferrumterm"
 path = "src/main.rs"
 
 [dependencies]
+clap = "2.3"
+ferrumterm-core = { path = "../ferrumterm-core" }
+ferrumterm-ui = { path = "../ferrumterm-ui" }
+
+[dev-dependencies]

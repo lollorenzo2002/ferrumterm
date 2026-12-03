@@ -2,6 +2,14 @@
 name = "ferrumterm-connect"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.85"
 
 [dependencies]
+ssh2 = "0.9"
+tokio = { version = "1.44", features = ["full"] }
+futures = "0.3"
+serde = { version = "1.0", features = ["derive"] }
+tracing = "0.1"
+thiserror = "1.0"
+
+[dev-dependencies]

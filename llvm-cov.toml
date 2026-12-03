@@ -1,0 +1,8 @@
+# cargo-llvm-cov configuration
+# Enforces the 80% line coverage gate for M1 preconditions.
+
+coverage-type = "lcov"
+output-path = "target/llvm-cov/lcov.info"
+
+[coverage.minimum]
+lines = 80
