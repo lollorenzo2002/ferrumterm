@@ -9,8 +9,8 @@ license=('MIT')
 depends=()
 makedepends=('rust' 'cargo')
 source=("https://github.com/lollorenzo2002/ferrumterm/archive/v${pkgver}.tar.gz")
-# Replace 'SKIP' with the actual sha256sum of the release tarball before publishing.
-sha256sums=('SKIP')
+# sha256sums=('SKIP')  # TODO: Replace with actual checksum before release
+sha256sums=('REPLACE_WITH_ACTUAL_SHA256')
 
 build() {
   cd "$srcdir/$pkgname-$pkgver" || exit

@@ -78,6 +78,7 @@ jobs:
 
       - name: Prepare Arch PKGBUILD package
         run: |
+          set -euo pipefail
           mkdir -p arch-pkg
           cp packaging/arch/PKGBUILD arch-pkg/PKGBUILD
           sed -i "s/^pkgver=.*/pkgver=${{ steps.extract_version.outputs.version }}/" arch-pkg/PKGBUILD
@@ -103,7 +104,18 @@ jobs:
 
       - name: Extract version from tag
         id: extract_version
-        run: echo "version=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_OUTPUT
+        run: |
+          $ErrorActionPreference = 'Stop'
+          echo "version=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_OUTPUT
+
+      - name: Validate version tag
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+            Write-Error "Invalid version tag: $($env:GITHUB_REF_NAME)"
+            exit 1
+          }
 
       - name: Install Rust toolchain 1.88
         uses: dtolnay/rust-toolchain@1a5c2847c94c5c20a0b5a0c9a4e5c7e8f9a0b1c2
@@ -111,10 +123,13 @@ jobs:
           toolchain: 1.88
 
       - name: Build release binary
-        run: cargo build --workspace --release --bin ferrumterm
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --workspace --release --bin ferrumterm
 
       - name: Create Windows zip package
         run: |
+          $ErrorActionPreference = 'Stop'
           Compress-Archive -Path target/release/ferrumterm.exe -DestinationPath "ferrumterm-${{ steps.extract_version.outputs.version }}-x86_64-pc-windows-msvc.zip"
 
       - name: Upload Windows build assets
@@ -132,14 +147,23 @@ jobs:
         with:
           path: release-assets
 
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          sha256sum release-assets/linux-assets/ferrumterm_*_amd64.deb > SHA256SUMS
+          find release-assets/linux-assets/rpmbuild -name '*.rpm' -exec sha256sum {} + >> SHA256SUMS
+          sha256sum release-assets/windows-assets/*.zip >> SHA256SUMS
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           gh release create "${{ github.ref_name }}" \
             --title "FerrumTerm ${{ needs.build-linux.outputs.version }}" \
             --notes "See CHANGELOG.md for details." \
             --draft=false \
             --prerelease=false \
             release-assets/linux-assets/* \
-            release-assets/windows-assets/*
+            release-assets/windows-assets/* \
+            SHA256SUMS
