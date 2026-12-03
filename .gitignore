@@ -1,0 +1,21 @@
+# Compiled output
+target/
+
+# Editors / IDEs
+.idea/
+.vscode/
+.opencode/
+*.swp
+~$
+
+# Cargo config (may contain credentials)
+.cargo/config
+.cargo/config.toml
+cargo-*/
+
+# Local environment
+.env*
+data/
+
+# Rust source backups
+*.rs.bak

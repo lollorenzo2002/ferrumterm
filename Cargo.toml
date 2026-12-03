@@ -1,0 +1,11 @@
+[workspace]
+members = [
+  "ferrumterm",
+  "ferrumterm-core",
+  "ferrumterm-connect",
+  "ferrumterm-ui",
+  "ferrumterm-settings",
+  "ferrumterm-filetransfer",
+]
+resolver = "2"
+

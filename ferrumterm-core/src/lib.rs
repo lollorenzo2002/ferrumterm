@@ -1,0 +1,1 @@
+//! FerrumTerm core library.
