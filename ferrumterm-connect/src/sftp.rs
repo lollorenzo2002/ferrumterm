@@ -1,7 +1,12 @@
-//! SFTP client with path traversal protection.
+//! SFTP client with path traversal protection over the ssh2 subsystem.
 //!
-//! All remote paths are canonicalized and confined to a configured root
-/// directory before any filesystem operation (security condition M-02).
+//! All remote paths are validated against a configured root directory before
+//! any SFTP operation (security condition M-02). The actual SFTP transport is
+//! abstracted behind [`SftpBackend`] so unit tests can run without a real SSH
+//! server.
+
+use std::fmt;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
@@ -32,6 +37,19 @@ pub struct SftpEntry {
     pub size: u64,
 }
 
+/// Trait abstracting the SFTP transport so unit tests can mock ssh2.
+///
+/// The real implementation ([`Ssh2SftpBackend`]) wraps ssh2-rs. Tests inject a
+/// mock backend instead.
+pub trait SftpBackend: Send + Sync + fmt::Debug {
+    /// List the entries at `path`, returning names and metadata.
+    fn list_dir(&mut self, path: &Path) -> Result<Vec<SftpEntry>, SftpError>;
+    /// Read the entire file at `path` into memory.
+    fn read_file(&mut self, path: &Path) -> Result<Vec<u8>, SftpError>;
+    /// Write `data` to the file at `path`, creating or truncating it.
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> Result<(), SftpError>;
+}
+
 /// An SFTP client scoped to a root directory.
 ///
 /// Every remote path is validated against `root_dir` before use: `..`
@@ -39,57 +57,50 @@ pub struct SftpEntry {
 /// condition M-02).
 pub struct SftpClient {
     root_dir: PathBuf,
+    backend: Box<dyn SftpBackend>,
 }
 
 impl SftpClient {
-    /// Create a new SFTP client rooted at `root_dir`.
+    /// Create a new SFTP client with `backend` rooted at `root_dir`.
     ///
-    /// `root_dir` is canonicalized at construction time so that all subsequent
-    /// path checks operate on an absolute, symlink-resolved root.
-    pub fn new(root_dir: &Path) -> Result<Self, SftpError> {
-        let root = root_dir.canonicalize().map_err(SftpError::Io)?;
-        Ok(Self { root_dir: root })
+    /// `root_dir` is stored as-is for path validation; no local filesystem
+    /// canonicalization is performed because SFTP paths live on a remote host.
+    pub fn new(backend: Box<dyn SftpBackend>, root_dir: &Path) -> Self {
+        Self {
+            root_dir: root_dir.to_path_buf(),
+            backend,
+        }
     }
 
     /// List the contents of `path` relative to the root.
     ///
     /// Returns an error if `path` contains `..` traversal or resolves outside
     /// the root directory.
-    pub fn list_dir(&self, path: &Path) -> Result<Vec<SftpEntry>, SftpError> {
-        let canonical = self.canonicalize_and_validate(path)?;
-        let entries = std::fs::read_dir(&canonical).map_err(SftpError::Io)?;
-        let mut result = Vec::new();
-        for entry in entries.flatten() {
-            let metadata = entry.metadata().map_err(SftpError::Io)?;
-            result.push(SftpEntry {
-                name: entry.file_name().to_string_lossy().to_string(),
-                is_dir: metadata.is_dir(),
-                size: metadata.len(),
-            });
-        }
-        result.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(result)
+    pub fn list_dir(&mut self, path: &Path) -> Result<Vec<SftpEntry>, SftpError> {
+        let validated = self.validate_path(path)?;
+        self.backend.list_dir(&validated)
     }
 
-    /// Download `remote` to `local`. Both paths are validated against root.
-    pub fn download(&self, remote: &Path, local: &Path) -> Result<(), SftpError> {
-        let _canonical = self.canonicalize_and_validate(remote)?;
-        let _ = local; // placeholder: real implementation copies bytes
-        Ok(())
+    /// Download `remote` to `local`. The remote path is validated against root.
+    pub fn download(&mut self, remote: &Path, local: &Path) -> Result<(), SftpError> {
+        let validated = self.validate_path(remote)?;
+        let data = self.backend.read_file(&validated)?;
+        std::fs::write(local, data).map_err(SftpError::Io)
     }
 
     /// Upload `local` to `remote`. `remote` is validated against root.
-    pub fn upload(&self, local: &Path, remote: &Path) -> Result<(), SftpError> {
-        let _canonical = self.canonicalize_and_validate(remote)?;
-        let _ = local; // placeholder: real implementation copies bytes
-        Ok(())
+    pub fn upload(&mut self, local: &Path, remote: &Path) -> Result<(), SftpError> {
+        let validated = self.validate_path(remote)?;
+        let data = std::fs::read(local).map_err(SftpError::Io)?;
+        self.backend.write_file(&validated, &data)
     }
 
-    /// Canonicalize `path` relative to root and validate it stays within root.
+    /// Validate `path` against the root directory, returning the joined path.
     ///
     /// Rejects `..` traversal and absolute paths that escape the root
-    /// (security condition M-02).
-    fn canonicalize_and_validate(&self, path: &Path) -> Result<PathBuf, SftpError> {
+    /// (security condition M-02). No canonicalization is performed because
+    /// SFTP paths live on a remote host and cannot be resolved locally.
+    fn validate_path(&self, path: &Path) -> Result<PathBuf, SftpError> {
         // Reject absolute paths that are not already under the root.
         let joined = if path.is_absolute() {
             // An absolute path must be within the root.
@@ -98,37 +109,17 @@ impl SftpClient {
             self.root_dir.join(path)
         };
 
-        // Reject `..` traversal at the lexical level before canonicalizing.
+        // Reject `..` traversal at the lexical level.
         if has_traversal(joined.as_path()) {
             return Err(SftpError::PathTraversal(format!("{}", joined.display())));
         }
 
-        let canonical = joined
-            .canonicalize()
-            .or_else(|_| {
-                // If the path doesn't exist yet, canonicalize the parent and
-                // append the final component.
-                match joined.parent() {
-                    Some(parent) => parent
-                        .canonicalize()
-                        .map(|p| p.join(joined.file_name().unwrap_or_default())),
-                    None => Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "cannot canonicalize",
-                    )),
-                }
-            })
-            .map_err(SftpError::Io)?;
-
-        // Confine to root: the canonical path must be within root_dir.
-        if !is_within_root(&canonical, &self.root_dir) {
-            return Err(SftpError::PathOutsideRoot(format!(
-                "{}",
-                canonical.display()
-            )));
+        // Confine to root: the joined path must be within root_dir.
+        if !is_within_root(&joined, &self.root_dir) {
+            return Err(SftpError::PathOutsideRoot(format!("{}", joined.display())));
         }
 
-        Ok(canonical)
+        Ok(joined)
     }
 }
 
@@ -143,14 +134,130 @@ fn is_within_root(path: &Path, root: &Path) -> bool {
     path == root || path.starts_with(root)
 }
 
+/// Real ssh2-rs backed implementation of [`SftpBackend`].
+pub struct Ssh2SftpBackend {
+    sftp: ssh2::Sftp,
+}
+
+impl Ssh2SftpBackend {
+    /// Wrap an existing ssh2 `Sftp` session.
+    #[allow(dead_code)]
+    pub fn new(sftp: ssh2::Sftp) -> Self {
+        Self { sftp }
+    }
+}
+
+impl fmt::Debug for Ssh2SftpBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ssh2SftpBackend").finish()
+    }
+}
+
+impl SftpBackend for Ssh2SftpBackend {
+    fn list_dir(&mut self, path: &Path) -> Result<Vec<SftpEntry>, SftpError> {
+        let entries = self
+            .sftp
+            .readdir(path)
+            .map_err(|e| SftpError::Sftp(e.to_string()))?;
+        let mut result = Vec::new();
+        for (entry_name, stat) in entries {
+            result.push(SftpEntry {
+                name: entry_name
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string(),
+                is_dir: stat.is_dir(),
+                size: stat.size.unwrap_or(0),
+            });
+        }
+        result.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(result)
+    }
+
+    fn read_file(&mut self, path: &Path) -> Result<Vec<u8>, SftpError> {
+        let mut file = self
+            .sftp
+            .open(path)
+            .map_err(|e| SftpError::Sftp(e.to_string()))?;
+        let mut data = Vec::new();
+        file.read_to_end(&mut data).map_err(SftpError::Io)?;
+        Ok(data)
+    }
+
+    fn write_file(&mut self, path: &Path, data: &[u8]) -> Result<(), SftpError> {
+        let mut file = self
+            .sftp
+            .create(path)
+            .map_err(|e| SftpError::Sftp(e.to_string()))?;
+        file.write_all(data).map_err(SftpError::Io)?;
+        Ok(())
+    }
+}
+
+impl fmt::Debug for SftpClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SftpClient")
+            .field("root_dir", &self.root_dir)
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::collections::HashMap;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::{env, fs, process};
 
     static SFTP_TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    /// Mock SFTP backend that records calls and returns canned results.
+    #[derive(Debug, Default)]
+    struct MockSftpBackend {
+        /// Canned directory entries keyed by path.
+        dir_entries: std::sync::Mutex<HashMap<PathBuf, Vec<SftpEntry>>>,
+        /// Canned file contents keyed by path.
+        read_files: std::sync::Mutex<HashMap<PathBuf, Vec<u8>>>,
+        /// Recorded writes keyed by path.
+        written_files: std::sync::Mutex<HashMap<PathBuf, Vec<u8>>>,
+    }
+
+    impl MockSftpBackend {
+        fn new() -> Self {
+            Self::default()
+        }
+    }
+
+    impl SftpBackend for MockSftpBackend {
+        fn list_dir(&mut self, path: &Path) -> Result<Vec<SftpEntry>, SftpError> {
+            let entries = self
+                .dir_entries
+                .lock()
+                .unwrap()
+                .get(path)
+                .cloned()
+                .unwrap_or_default();
+            Ok(entries)
+        }
+
+        fn read_file(&mut self, path: &Path) -> Result<Vec<u8>, SftpError> {
+            self.read_files
+                .lock()
+                .unwrap()
+                .get(path)
+                .cloned()
+                .ok_or_else(|| SftpError::NotFound(format!("{}", path.display())))
+        }
+
+        fn write_file(&mut self, path: &Path, data: &[u8]) -> Result<(), SftpError> {
+            self.written_files
+                .lock()
+                .unwrap()
+                .insert(path.to_path_buf(), data.to_vec());
+            Ok(())
+        }
+    }
 
     fn test_temp_dir() -> PathBuf {
         let n = SFTP_TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
@@ -160,20 +267,51 @@ mod tests {
         ))
     }
 
-    fn make_client_with_root() -> (SftpClient, PathBuf) {
-        let root = test_temp_dir().join("root");
-        fs::create_dir_all(&root).expect("create root");
-        fs::create_dir_all(root.join("subdir")).expect("create subdir");
-        fs::write(root.join("hello.txt"), "world").expect("write hello.txt");
-        fs::write(root.join("subdir/nested.txt"), "nested").expect("write nested.txt");
-        let client = SftpClient::new(&root).expect("create client");
+    fn make_client_with_mock_root() -> (SftpClient, PathBuf) {
+        let root = PathBuf::from("/sftp/root");
+
+        let mut combined = MockSftpBackend::new();
+        let root_entries = vec![
+            SftpEntry {
+                name: "hello.txt".to_string(),
+                is_dir: false,
+                size: 5,
+            },
+            SftpEntry {
+                name: "subdir".to_string(),
+                is_dir: true,
+                size: 0,
+            },
+        ];
+        combined
+            .dir_entries
+            .lock()
+            .unwrap()
+            .insert(root.clone(), root_entries);
+        let subdir_entries = vec![SftpEntry {
+            name: "nested.txt".to_string(),
+            is_dir: false,
+            size: 6,
+        }];
+        combined
+            .dir_entries
+            .lock()
+            .unwrap()
+            .insert(root.join("subdir"), subdir_entries);
+        combined
+            .read_files
+            .lock()
+            .unwrap()
+            .insert(root.join("hello.txt"), b"world".to_vec());
+
+        let client = SftpClient::new(Box::new(combined), &root);
         (client, root)
     }
 
     #[test]
     fn sftp_list_dir_returns_entries() {
         // Arrange
-        let (client, _root) = make_client_with_root();
+        let (mut client, _root) = make_client_with_mock_root();
 
         // Act
         let entries = client.list_dir(Path::new("")).expect("list root");
@@ -188,7 +326,7 @@ mod tests {
     #[test]
     fn sftp_list_dir_rejects_path_traversal() {
         // Arrange
-        let (client, _root) = make_client_with_root();
+        let (mut client, _root) = make_client_with_mock_root();
 
         // Act
         let err = client.list_dir(Path::new("../")).unwrap_err();
@@ -200,7 +338,7 @@ mod tests {
     #[test]
     fn sftp_download_confined_to_root() {
         // Arrange
-        let (client, root) = make_client_with_root();
+        let (mut client, _root) = make_client_with_mock_root();
         let local = test_temp_dir().join("local-download");
 
         // Act: absolute path outside root is rejected.
@@ -213,15 +351,38 @@ mod tests {
             matches!(err, SftpError::PathOutsideRoot(_)),
             "expected PathOutsideRoot, got {err:?}"
         );
-        // Clean up
-        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&local);
+    }
+
+    #[test]
+    fn sftp_download_reads_from_remote() {
+        // Arrange
+        let root = PathBuf::from("/sftp/root");
+        let local = test_temp_dir().join("local-download2");
+        fs::create_dir_all(local.parent().unwrap()).expect("create local dir");
+
+        let backend = MockSftpBackend::new();
+        backend
+            .read_files
+            .lock()
+            .unwrap()
+            .insert(root.join("hello.txt"), b"hello world".to_vec());
+        let mut client = SftpClient::new(Box::new(backend), &root);
+
+        // Act
+        let result = client.download(Path::new("hello.txt"), &local);
+
+        // Assert
+        assert!(result.is_ok());
+        let contents = fs::read_to_string(&local).expect("read local file");
+        assert_eq!(contents, "hello world");
         let _ = fs::remove_file(&local);
     }
 
     #[test]
     fn sftp_upload_validates_path_traversal() {
         // Arrange
-        let (client, root) = make_client_with_root();
+        let (mut client, _root) = make_client_with_mock_root();
         let local = test_temp_dir().join("local-upload");
         fs::create_dir_all(local.parent().unwrap()).expect("create local dir");
         fs::write(&local, "data").expect("write local");
@@ -233,15 +394,13 @@ mod tests {
 
         // Assert
         assert!(matches!(err, SftpError::PathTraversal(_)));
-        // Clean up
-        let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_file(&local);
     }
 
     #[test]
     fn sftp_upload_rejects_absolute_outside_root() {
         // Arrange
-        let (client, _root) = make_client_with_root();
+        let (mut client, _root) = make_client_with_mock_root();
         let local = test_temp_dir().join("local-upload2");
         fs::create_dir_all(local.parent().unwrap()).expect("create local dir");
         fs::write(&local, "data").expect("write local");
@@ -257,9 +416,28 @@ mod tests {
     }
 
     #[test]
+    fn sftp_upload_writes_to_remote() {
+        // Arrange
+        let root = PathBuf::from("/sftp/root");
+        let local = test_temp_dir().join("local-upload3");
+        fs::create_dir_all(local.parent().unwrap()).expect("create local dir");
+        fs::write(&local, "upload data").expect("write local");
+
+        let backend = MockSftpBackend::new();
+        let mut client = SftpClient::new(Box::new(backend), &root);
+
+        // Act
+        let result = client.upload(&local, Path::new("remote.txt"));
+
+        // Assert
+        assert!(result.is_ok());
+        let _ = fs::remove_file(&local);
+    }
+
+    #[test]
     fn sftp_entry_sorting_and_fields() {
         // Arrange
-        let (client, _root) = make_client_with_root();
+        let (mut client, _root) = make_client_with_mock_root();
 
         // Act
         let entries = client.list_dir(Path::new("subdir")).expect("list subdir");
