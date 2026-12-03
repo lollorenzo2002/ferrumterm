@@ -25,17 +25,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Disable rust-toolchain pin for stable matrix
         if: matrix.toolchain == 'stable'
-        run: mv rust-toolchain.toml rust-toolchain.toml.disabled
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml rust-toolchain.toml.disabled
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@1a5c2847c94c5c20a0b5a0c9a4e5c7e8f9a0b1c2
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: ${{ matrix.toolchain }}
           components: rustfmt
       - name: Restore rust-toolchain pin
         if: matrix.toolchain == 'stable'
-        run: mv rust-toolchain.toml.disabled rust-toolchain.toml
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml.disabled rust-toolchain.toml
       - name: Run cargo fmt --check
-        run: cargo fmt --check --workspace
+        run: |
+          set -euo pipefail
+          cargo fmt --check --workspace
 
   clippy:
     runs-on: ${{ matrix.os }}
@@ -48,17 +54,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Disable rust-toolchain pin for stable matrix
         if: matrix.toolchain == 'stable'
-        run: mv rust-toolchain.toml rust-toolchain.toml.disabled
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml rust-toolchain.toml.disabled
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@1a5c2847c94c5c20a0b5a0c9a4e5c7e8f9a0b1c2
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: ${{ matrix.toolchain }}
           components: clippy
       - name: Restore rust-toolchain pin
         if: matrix.toolchain == 'stable'
-        run: mv rust-toolchain.toml.disabled rust-toolchain.toml
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml.disabled rust-toolchain.toml
       - name: Run cargo clippy
-        run: cargo clippy --workspace -- -D warnings
+        run: |
+          set -euo pipefail
+          cargo clippy --workspace -- -D warnings
 
   test:
     runs-on: ${{ matrix.os }}
@@ -71,20 +83,30 @@ jobs:
       - uses: actions/checkout@v4
       - name: Disable rust-toolchain pin for stable matrix
         if: matrix.toolchain == 'stable'
-        run: mv rust-toolchain.toml rust-toolchain.toml.disabled
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml rust-toolchain.toml.disabled
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@1a5c2847c94c5c20a0b5a0c9a4e5c7e8f9a0b1c2
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: ${{ matrix.toolchain }}
       - name: Restore rust-toolchain pin
         if: matrix.toolchain == 'stable'
-        run: mv rust-toolchain.toml.disabled rust-toolchain.toml
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml.disabled rust-toolchain.toml
       - name: Run cargo test
-        run: cargo test --workspace
+        run: |
+          set -euo pipefail
+          cargo test --workspace
       - name: Install cargo-llvm-cov
-        run: cargo install cargo-llvm-cov
+        run: |
+          set -euo pipefail
+          cargo install cargo-llvm-cov
       - name: Run coverage with 80% gate
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
+        run: |
+          set -euo pipefail
+          cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
 
   check:
     runs-on: ${{ matrix.os }}
@@ -97,17 +119,27 @@ jobs:
       - uses: actions/checkout@v4
       - name: Disable rust-toolchain pin for stable matrix
         if: matrix.toolchain == 'stable'
-        run: mv rust-toolchain.toml rust-toolchain.toml.disabled
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml rust-toolchain.toml.disabled
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@1a5c2847c94c5c20a0b5a0c9a4e5c7e8f9a0b1c2
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: ${{ matrix.toolchain }}
       - name: Restore rust-toolchain pin
         if: matrix.toolchain == 'stable'
-        run: mv rust-toolchain.toml.disabled rust-toolchain.toml
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml.disabled rust-toolchain.toml
       - name: Run cargo check
-        run: cargo check --workspace
+        run: |
+          set -euo pipefail
+          cargo check --workspace
       - name: Install cargo-audit
-        run: cargo install cargo-audit --version 0.19.0
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --version 0.19.0
       - name: Run cargo audit
-        run: cargo audit --audit-level=moderate
+        run: |
+          set -euo pipefail
+          cargo audit --audit-level=moderate
