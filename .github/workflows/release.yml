@@ -17,36 +17,56 @@ jobs:
 
       - name: Extract version from tag
         id: extract_version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate version tag
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid version tag: ${GITHUB_REF_NAME}"
+            exit 1
+          fi
 
       - name: Install Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@1a5c2847c94c5c20a0b5a0c9a4e5c7e8f9a0b1c2
         with:
           toolchain: 1.88
 
       - name: Install system packaging tools
-        run: sudo apt-get update && sudo apt-get install -y dpkg-dev rpm
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y dpkg-dev rpm
 
       - name: Install cargo-audit
-        run: cargo install cargo-audit
+        run: cargo install cargo-audit --version 0.19.0
 
       - name: Run cargo audit
-        run: cargo audit --audit-level=moderate
+        run: |
+          set -euo pipefail
+          cargo audit --audit-level=moderate
 
       - name: Build release binary
-        run: cargo build --workspace --release --bin ferrumterm
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ferrumterm
 
       - name: Prepare .deb source tree
         run: |
+          set -euo pipefail
           install -m 0755 target/release/ferrumterm packaging/debian/usr/bin/ferrumterm
           sed -i "s/^Version: .*/Version: ${{ steps.extract_version.outputs.version }}/" packaging/debian/DEBIAN/control
 
       - name: Build .deb package
         run: |
+          set -euo pipefail
           dpkg-deb --build packaging/debian "ferrumterm_${{ steps.extract_version.outputs.version }}_amd64.deb"
 
       - name: Build .rpm package
         run: |
+          set -euo pipefail
           mkdir -p rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           cp packaging/rpm/ferrumterm.spec rpmbuild/SPECS/
           tar -czf rpmbuild/SOURCES/ferrumterm-${{ steps.extract_version.outputs.version }}.tar.gz \
@@ -60,6 +80,7 @@ jobs:
         run: |
           mkdir -p arch-pkg
           cp packaging/arch/PKGBUILD arch-pkg/PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=${{ steps.extract_version.outputs.version }}/" arch-pkg/PKGBUILD
           git archive --format=tar.gz --prefix=ferrumterm-${{ steps.extract_version.outputs.version }}/ \
             HEAD > arch-pkg/ferrumterm-${{ steps.extract_version.outputs.version }}.tar.gz
 
@@ -85,7 +106,7 @@ jobs:
         run: echo "version=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_OUTPUT
 
       - name: Install Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@1a5c2847c94c5c20a0b5a0c9a4e5c7e8f9a0b1c2
         with:
           toolchain: 1.88
 

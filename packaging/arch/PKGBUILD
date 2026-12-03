@@ -1,6 +1,6 @@
 # Maintainer: FerrumTerm DevOps <devops@ferrumterm.local>
 pkgname=ferrumterm
-pkgver=1.0.0
+pkgver=0.1.0
 pkgrel=1
 pkgdesc="Fast, modern cross-platform terminal emulator in Rust"
 arch=('x86_64' 'aarch64')

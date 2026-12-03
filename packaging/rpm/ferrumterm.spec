@@ -1,5 +1,5 @@
 Name: ferrumterm
-Version: 1.0.0
+Version: %{_version}
 Release: 1%{?dist}
 Summary: Fast, modern cross-platform terminal emulator in Rust
 License: MIT
