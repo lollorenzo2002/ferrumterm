@@ -5,7 +5,7 @@ languages:
   - rust
 
 queries:
-  - use: security-and-quality
+  - uses: security-and-quality
 
 # Triage false positive documentati:
 # - TOFU host key (H-01): accettazione consapevole della chiave host al primo connessione SSH,
