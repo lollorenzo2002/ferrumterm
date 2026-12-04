@@ -1,0 +1,16 @@
+paths-ignore:
+  - "target/"
+
+languages:
+  - rust
+
+queries:
+  - use: security-and-quality
+
+# Triage false positive documentati:
+# - TOFU host key (H-01): accettazione consapevole della chiave host al primo connessione SSH,
+#   non è una vulnerabilità ma un flusso by-design (known_hosts + TOFU).
+# - zeroize (H-02): pulizia volontaria della memoria segreta dopo l'handshake SSH,
+#   non è un uso improprio di memoria ma una misura di sicurezza.
+# - FFI ssh2: chiamate FFI necessarie per il binding ssh2-rs, incapsulate in spawn_blocking
+#   e mai eseguite sul thread UI (vedi D-04).
