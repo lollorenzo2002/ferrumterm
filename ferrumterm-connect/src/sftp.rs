@@ -39,7 +39,7 @@ pub struct SftpEntry {
 
 /// Trait abstracting the SFTP transport so unit tests can mock ssh2.
 ///
-/// The real implementation ([`Ssh2SftpBackend`]) wraps ssh2-rs. Tests inject a
+/// The real implementation (Ssh2SftpBackend) wraps ssh2-rs. Tests inject a
 /// mock backend instead.
 pub trait SftpBackend: Send + Sync + fmt::Debug {
     /// List the entries at `path`, returning names and metadata.

@@ -42,7 +42,7 @@ pub trait Pty: Send + Sync + std::fmt::Debug {
 /// A PTY that is always closed: reads return [`PtyError::Closed`], writes
 /// return [`PtyError::Closed`], and `is_closed` always returns `true`.
 ///
-/// Used as a sentinel after [`Tab::close`] drops the live PTY so the child
+/// Used as a sentinel after [`crate::Tab::close`] drops the live PTY so the child
 /// process and master fd are released while the `Tab` value remains valid.
 #[derive(Debug)]
 pub struct ClosedPty;

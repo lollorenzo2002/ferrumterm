@@ -1,4 +1,4 @@
-//! [`AppConfig`] — persistent application configuration serialized to TOML.
+//! [`crate::AppConfig`] — persistent application configuration serialized to TOML.
 //!
 //! The configuration holds a list of workspaces and the index of the active
 //! workspace. Workspaces are serialized as a tree of pane configs (leaf tabs
@@ -49,7 +49,7 @@ pub struct WorkspaceConfig {
 
 /// A serializable saved session definition.
 ///
-/// Mirrors [`ferrumterm_connect::session::SessionConfig`] but is kept
+/// Mirrors [`crate::SessionConfig`] but is kept
 /// independent here so the settings crate does not depend on the connect
 /// crate. Secrets (passwords, passphrases, private keys) are never stored in
 /// this config — only an `auth_hint` describing the auth method.
@@ -143,7 +143,7 @@ pub enum ColorTheme {
 ///
 /// `font_size` and `opacity` are private with validated accessors to enforce
 /// range invariants at the boundary (security condition D-15). serde can still
-/// populate private fields during deserialization, so [`validate`] must be
+/// populate private fields during deserialization, so validate must be
 /// called after [`toml::from_str`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppearanceSettings {

@@ -57,9 +57,9 @@ impl Tab {
 
     /// Construct a non-spawning placeholder tab.
     ///
-    /// The tab's PTY is a [`ClosedPty`] sentinel and its terminal is empty, so
+    /// The tab's PTY is a [`crate::ClosedPty`] sentinel and its terminal is empty, so
     /// no PTY is spawned and this cannot panic. Used during destructive tree
-    /// mutations in [`crate::workspace`] so that a spawn failure cannot leave
+    /// mutations in crate::workspace so that a spawn failure cannot leave
     /// the tree in a partially-taken state.
     pub fn closed_placeholder(id: Uuid) -> Self {
         Self {
@@ -73,9 +73,9 @@ impl Tab {
 
     /// Close the tab: drop the PTY child process and master fd.
     ///
-    /// After this, [`is_closed`] returns `true` and the tab should be
-    /// removed from the app via [`crate::App::remove_tab`] or
-    /// [`crate::App::close_active_tab`].
+    /// After this, [`Tab::is_closed`] returns `true` and the tab should be
+    /// removed from the app via crate::App::remove_tab or
+    /// crate::App::close_active_tab.
     pub fn close(&mut self) {
         self.closed = true;
         self.pty = Box::new(crate::pty::ClosedPty);

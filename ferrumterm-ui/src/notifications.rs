@@ -66,7 +66,7 @@ impl NotificationService {
     /// Send a notification with `title` and `body`.
     ///
     /// Returns `Ok(())` without sending when disabled. Payloads are
-    /// sanitized via [`sanitize_payload`] before being passed to the backend.
+    /// sanitized via sanitize_payload before being passed to the backend.
     pub fn notify(&self, title: &str, body: &str) -> Result<(), NotifyError> {
         if !self.enabled {
             return Ok(());

@@ -1,6 +1,6 @@
 //! SSH session layer: connect, authenticate, verify host keys, open shell channels.
 //!
-//! All blocking ssh2-rs I/O is performed through the [`SshBackend`] trait so
+//! All blocking ssh2-rs I/O is performed through the SshBackend trait so
 //! unit tests can mock the transport without a real SSH server.
 
 use secrecy::{ExposeSecret, SecretString};
@@ -91,7 +91,7 @@ trait SshBackend: Send + Sync + fmt::Debug {
 
 /// An active SSH session.
 ///
-/// The session owns a boxed [`SshBackend`] and tracks connection and host-key
+/// The session owns a boxed SshBackend and tracks connection and host-key
 /// verification state. Host keys are verified via known_hosts with TOFU; a
 /// mismatch is never blind-accepted (security condition H-01). Authentication
 /// secrets are zeroized after the handshake and on disconnect (H-02).
@@ -180,7 +180,7 @@ impl SshSession {
     /// session as verified.
     ///
     /// Returns an error if no host key is pending acceptance (i.e.
-    /// [`verify_host_key`] has not returned [`HostKeyStatus::Pending`]) or if
+    /// [`SshSession::verify_host_key`] has not returned [`HostKeyStatus::Pending`]) or if
     /// the key has already been verified.
     pub fn accept_host_key(&mut self) -> Result<(), SshError> {
         if self.host_key_verified {

@@ -32,8 +32,8 @@ pub struct ConnectionSummary {
 /// The settings / preferences window.
 ///
 /// The window keeps an editable copy of the appearance and behavior settings.
-/// [`load_from_config`] populates it from an [`AppConfig`] without mutating
-/// the source; [`save_to_config`] produces a fresh [`AppConfig`] from the
+/// [`SettingsWindow::load_from_config`] populates it from an [`AppConfig`] without mutating
+/// the source; [`SettingsWindow::save_to_config`] produces a fresh [`AppConfig`] from the
 /// editable copy.
 pub struct SettingsWindow {
     /// Whether the window is open.
@@ -87,8 +87,8 @@ impl SettingsWindow {
     /// mutate any parameter).
     ///
     /// Validates appearance settings (font size 8.0..=72.0, opacity 0.0..=1.0)
-    /// before producing the config. Returns [`SettingsError::Config`] with a
-    /// [`ConfigError::Validation`] if any value is out of range (security
+    /// before producing the config. Returns SettingsError::Config with a
+    /// [`ferrumterm_settings::ConfigError::Validation`] if any value is out of range (security
     /// condition D-15).
     pub fn save_to_config(&self) -> Result<AppConfig, SettingsError> {
         // Validate appearance settings before saving.

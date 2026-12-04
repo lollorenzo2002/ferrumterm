@@ -20,7 +20,7 @@ pub enum ConnectError {
 /// A serializable saved session definition.
 ///
 /// This is the in-memory representation mirrored in
-/// [`crate::SessionConfig`] persistence via [`ferrumterm_settings::AppConfig`].
+/// [`crate::SessionConfig`] persistence via ferrumterm_settings::AppConfig.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionConfig {
     /// Unique session identifier.

@@ -152,7 +152,7 @@ impl App {
         }
     }
 
-    /// Create an app from an [`AppConfig`], applying the configured quake
+    /// Create an app from an [`ferrumterm_settings::AppConfig`], applying the configured quake
     /// hotkey.
     pub fn from_config(config: &ferrumterm_settings::AppConfig) -> Result<Self, AppError> {
         let mut app = Self::new();
@@ -261,7 +261,7 @@ impl App {
     /// Add an SSH tab for `host`:`port` as `user`.
     ///
     /// The port is validated before any pane is created. A real SSH-backed
-    /// PTY is wired once the [`crate::ferrumterm_connect::SshSession`]
+    /// PTY is wired once the [`ferrumterm_connect::SshSession`]
     /// connects; this method creates the shell tab in the workspace.
     pub fn add_ssh_tab(&mut self, host: &str, port: u16, user: &str) -> Result<(), AppError> {
         Self::validate_connect_port(port)?;
