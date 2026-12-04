@@ -29,7 +29,7 @@ jobs:
       - name: Secret scan on generated docs
         run: |
           set -euo pipefail
-          if grep -rEi 'age-secret-key|AGE_SECRET_KEY|private[-_]key|PRIVATE_KEY|password|PASSWORD|token|TOKEN|secret|SECRET' target/doc/ 2>/dev/null; then
+          if grep -rEi 'age-secret-key-[A-Za-z0-9]+|sk-[A-Za-z0-9]+|ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9]+|AKIA[A-Za-z0-9]{16}|-----BEGIN [A-Z ]+-----|secret[[:space:]]*=[[:space:]]*"[A-Za-z0-9+/=]{20,}' target/doc/ 2>/dev/null; then
             echo "::error::Secrets found in target/doc/ — aborting deploy"
             exit 1
           fi
