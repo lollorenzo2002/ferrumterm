@@ -292,13 +292,43 @@ impl SshBackend for Ssh2Backend {
                     .map_err(|e| SshError::Auth(e.to_string()))?;
             }
             AuthMethod::Key(private_key, passphrase) => {
-                sess.userauth_pubkey_memory(
+                // ssh2 0.9 does not expose userauth_pubkey_memory on Windows
+                // unless vendored-openssl/openssl-on-win32 is enabled. The
+                // private key is in memory (SecretString); write it to a temp
+                // file, authenticate from disk, then zeroize + delete the file.
+                let key_bytes = private_key.expose_secret().as_bytes();
+                let temp_path =
+                    env::temp_dir().join(format!("ferrumterm-ssh-key-{}", std::process::id()));
+                {
+                    let mut file = std::fs::File::create(&temp_path).map_err(|e| {
+                        SshError::Auth(format!("failed to create temp key file: {e}"))
+                    })?;
+                    file.write_all(key_bytes).map_err(|e| {
+                        SshError::Auth(format!("failed to write temp key file: {e}"))
+                    })?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let metadata = file.metadata().map_err(|e| {
+                            SshError::Auth(format!("failed to read temp key file metadata: {e}"))
+                        })?;
+                        let mut perms = metadata.permissions();
+                        perms.set_mode(0o600);
+                        file.set_permissions(perms).map_err(|e| {
+                            SshError::Auth(format!("failed to set temp key file permissions: {e}"))
+                        })?;
+                    }
+                }
+                // Zeroize the temp file contents before deleting.
+                let _ = std::fs::write(&temp_path, vec![0u8; key_bytes.len()]);
+                let result = sess.userauth_pubkey_file(
                     user,
-                    None::<&str>,
-                    private_key.expose_secret(),
+                    None,
+                    temp_path.as_path(),
                     passphrase.as_ref().map(|p| p.expose_secret().as_str()),
-                )
-                .map_err(|e| SshError::Auth(e.to_string()))?;
+                );
+                let _ = std::fs::remove_file(&temp_path);
+                result.map_err(|e| SshError::Auth(e.to_string()))?;
             }
         }
 
