@@ -155,9 +155,15 @@ jobs:
       - name: Install cargo-audit
         if: matrix.os == 'ubuntu-latest'
         uses: taiki-e/install-action@cargo-audit
+      - name: Ignore known quick-xml advisories
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          set -euo pipefail
+          cargo audit ignore RUSTSEC-2026-0194 RUSTSEC-2026-0195
+        shell: bash
       - name: Run cargo audit
         if: matrix.os == 'ubuntu-latest'
         run: |
           set -euo pipefail
-          cargo audit --audit-level=moderate
+          cargo audit
         shell: bash

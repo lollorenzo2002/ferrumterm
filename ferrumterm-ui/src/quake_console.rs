@@ -13,13 +13,6 @@ use ferrumterm_core::Tab;
 use global_hotkey::hotkey::{Code, Modifiers};
 use thiserror::Error;
 
-/// Error type for quake console operations.
-#[derive(Debug, Error)]
-pub enum QuakeError {
-    #[error("tab error: {0}")]
-    Tab(#[from] ferrumterm_core::TabError),
-}
-
 /// Error type for parsing hotkey strings.
 #[derive(Debug, Error)]
 pub enum HotkeyParseError {
