@@ -14,22 +14,28 @@ permissions:
   contents: read
 
 jobs:
-  fmt_ubuntu_stable:
-    name: fmt — ubuntu-latest — stable
-    runs-on: ubuntu-latest
+  fmt:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        toolchain: [stable, 1.88]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Disable rust-toolchain pin for stable
+      - name: Disable rust-toolchain pin for stable matrix
+        if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
           mv rust-toolchain.toml rust-toolchain.toml.disabled
         shell: bash
-      - name: Setup Rust toolchain stable
+      - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: stable
+          toolchain: ${{ matrix.toolchain }}
           components: rustfmt
       - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
@@ -40,80 +46,28 @@ jobs:
           cargo fmt --check --workspace
         shell: bash
 
-  fmt_windows_stable:
-    name: fmt — windows-latest — stable
-    runs-on: windows-latest
+  clippy:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        toolchain: [stable, 1.88]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Disable rust-toolchain pin for stable
+      - name: Disable rust-toolchain pin for stable matrix
+        if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
           mv rust-toolchain.toml rust-toolchain.toml.disabled
         shell: bash
-      - name: Setup Rust toolchain stable
+      - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: stable
-          components: rustfmt
-      - name: Restore rust-toolchain pin
-        run: |
-          set -euo pipefail
-          mv rust-toolchain.toml.disabled rust-toolchain.toml
-        shell: bash
-      - name: Run cargo fmt --check
-        run: |
-          set -euo pipefail
-          cargo fmt --check --workspace
-        shell: bash
-
-  fmt_ubuntu_1.88:
-    name: fmt — ubuntu-latest — 1.88
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Setup Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: 1.88
-          components: rustfmt
-      - name: Run cargo fmt --check
-        run: |
-          set -euo pipefail
-          cargo fmt --check --workspace
-        shell: bash
-
-  fmt_windows_1.88:
-    name: fmt — windows-latest — 1.88
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Setup Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: 1.88
-          components: rustfmt
-      - name: Run cargo fmt --check
-        run: |
-          set -euo pipefail
-          cargo fmt --check --workspace
-        shell: bash
-
-  clippy_ubuntu_stable:
-    name: clippy — ubuntu-latest — stable
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Disable rust-toolchain pin for stable
-        run: |
-          set -euo pipefail
-          mv rust-toolchain.toml rust-toolchain.toml.disabled
-        shell: bash
-      - name: Setup Rust toolchain stable
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: stable
+          toolchain: ${{ matrix.toolchain }}
           components: clippy
       - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
@@ -124,79 +78,27 @@ jobs:
           cargo clippy --workspace -- -D warnings
         shell: bash
 
-  clippy_windows_stable:
-    name: clippy — windows-latest — stable
-    runs-on: windows-latest
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        toolchain: [stable, 1.88]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Disable rust-toolchain pin for stable
+      - name: Disable rust-toolchain pin for stable matrix
+        if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
           mv rust-toolchain.toml rust-toolchain.toml.disabled
         shell: bash
-      - name: Setup Rust toolchain stable
+      - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: stable
-          components: clippy
+          toolchain: ${{ matrix.toolchain }}
       - name: Restore rust-toolchain pin
-        run: |
-          set -euo pipefail
-          mv rust-toolchain.toml.disabled rust-toolchain.toml
-        shell: bash
-      - name: Run cargo clippy
-        run: |
-          set -euo pipefail
-          cargo clippy --workspace -- -D warnings
-        shell: bash
-
-  clippy_ubuntu_1.88:
-    name: clippy — ubuntu-latest — 1.88
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Setup Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: 1.88
-          components: clippy
-      - name: Run cargo clippy
-        run: |
-          set -euo pipefail
-          cargo clippy --workspace -- -D warnings
-        shell: bash
-
-  clippy_windows_1.88:
-    name: clippy — windows-latest — 1.88
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Setup Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: 1.88
-          components: clippy
-      - name: Run cargo clippy
-        run: |
-          set -euo pipefail
-          cargo clippy --workspace -- -D warnings
-        shell: bash
-
-  test_ubuntu_stable:
-    name: test — ubuntu-latest — stable
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Disable rust-toolchain pin for stable
-        run: |
-          set -euo pipefail
-          mv rust-toolchain.toml rust-toolchain.toml.disabled
-        shell: bash
-      - name: Setup Rust toolchain stable
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: stable
-      - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
@@ -217,195 +119,31 @@ jobs:
           cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
         shell: bash
 
-  test_windows_stable:
-    name: test — windows-latest — stable
-    runs-on: windows-latest
+  check:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        toolchain: [stable, 1.88]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Disable rust-toolchain pin for stable
+      - name: Disable rust-toolchain pin for stable matrix
+        if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
           mv rust-toolchain.toml rust-toolchain.toml.disabled
         shell: bash
-      - name: Setup Rust toolchain stable
+      - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: stable
+          toolchain: ${{ matrix.toolchain }}
       - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
         shell: bash
-      - name: Run cargo test
-        run: |
-          set -euo pipefail
-          cargo test --workspace
-        shell: bash
-      - name: Install cargo-llvm-cov
-        run: |
-          set -euo pipefail
-          cargo install cargo-llvm-cov --version 0.9.2
-        shell: bash
-      - name: Run coverage with 80% gate
-        run: |
-          set -euo pipefail
-          cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
-        shell: bash
-
-  test_ubuntu_1.88:
-    name: test — ubuntu-latest — 1.88
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Setup Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: 1.88
-      - name: Run cargo test
-        run: |
-          set -euo pipefail
-          cargo test --workspace
-        shell: bash
-      - name: Install cargo-llvm-cov
-        run: |
-          set -euo pipefail
-          cargo install cargo-llvm-cov --version 0.9.2
-        shell: bash
-      - name: Run coverage with 80% gate
-        run: |
-          set -euo pipefail
-          cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
-        shell: bash
-
-  test_windows_1.88:
-    name: test — windows-latest — 1.88
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Setup Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: 1.88
-      - name: Run cargo test
-        run: |
-          set -euo pipefail
-          cargo test --workspace
-        shell: bash
-      - name: Install cargo-llvm-cov
-        run: |
-          set -euo pipefail
-          cargo install cargo-llvm-cov --version 0.9.2
-        shell: bash
-      - name: Run coverage with 80% gate
-        run: |
-          set -euo pipefail
-          cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
-        shell: bash
-
-  check_ubuntu_stable:
-    name: check — ubuntu-latest — stable
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Disable rust-toolchain pin for stable
-        run: |
-          set -euo pipefail
-          mv rust-toolchain.toml rust-toolchain.toml.disabled
-        shell: bash
-      - name: Setup Rust toolchain stable
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: stable
-      - name: Restore rust-toolchain pin
-        run: |
-          set -euo pipefail
-          mv rust-toolchain.toml.disabled rust-toolchain.toml
-        shell: bash
-      - name: Run cargo check
-        run: |
-          set -euo pipefail
-          cargo check --workspace
-        shell: bash
-      - name: Install cargo-audit
-        run: |
-          set -euo pipefail
-          cargo install cargo-audit --version 0.19.0
-        shell: bash
-      - name: Run cargo audit
-        run: |
-          set -euo pipefail
-          cargo audit --audit-level=moderate
-        shell: bash
-
-  check_windows_stable:
-    name: check — windows-latest — stable
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Disable rust-toolchain pin for stable
-        run: |
-          set -euo pipefail
-          mv rust-toolchain.toml rust-toolchain.toml.disabled
-        shell: bash
-      - name: Setup Rust toolchain stable
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: stable
-      - name: Restore rust-toolchain pin
-        run: |
-          set -euo pipefail
-          mv rust-toolchain.toml.disabled rust-toolchain.toml
-        shell: bash
-      - name: Run cargo check
-        run: |
-          set -euo pipefail
-          cargo check --workspace
-        shell: bash
-      - name: Install cargo-audit
-        run: |
-          set -euo pipefail
-          cargo install cargo-audit --version 0.19.0
-        shell: bash
-      - name: Run cargo audit
-        run: |
-          set -euo pipefail
-          cargo audit --audit-level=moderate
-        shell: bash
-
-  check_ubuntu_1.88:
-    name: check — ubuntu-latest — 1.88
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Setup Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: 1.88
-      - name: Run cargo check
-        run: |
-          set -euo pipefail
-          cargo check --workspace
-        shell: bash
-      - name: Install cargo-audit
-        run: |
-          set -euo pipefail
-          cargo install cargo-audit --version 0.19.0
-        shell: bash
-      - name: Run cargo audit
-        run: |
-          set -euo pipefail
-          cargo audit --audit-level=moderate
-        shell: bash
-
-  check_windows_1.88:
-    name: check — windows-latest — 1.88
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Setup Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          toolchain: 1.88
       - name: Run cargo check
         run: |
           set -euo pipefail
