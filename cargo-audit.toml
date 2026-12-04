@@ -1,3 +1,2 @@
-[ignore]
-RUSTSEC-2026-0194 = { reason = "known advisory in quick-xml 0.30.0, to be resolved by upgrade" }
-RUSTSEC-2026-0195 = { reason = "known advisory in quick-xml 0.41.0, to be resolved by upgrade" }
+[advisories]
+ignored = ["RUSTSEC-2026-0194", "RUSTSEC-2026-0195"]

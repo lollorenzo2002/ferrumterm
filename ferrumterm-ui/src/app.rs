@@ -80,6 +80,13 @@ pub struct RealHotkeyManager {
     registered: Mutex<Option<KeyCombo>>,
 }
 
+// SAFETY: `global_hotkey::GlobalHotKeyManager` wraps a raw pointer to platform
+// hotkey state that is created and used exclusively on the thread that owns
+// this `RealHotkeyManager`. It is never shared across threads, so implementing
+// `Send` and `Sync` is sound for this single-threaded ownership model.
+unsafe impl Send for RealHotkeyManager {}
+unsafe impl Sync for RealHotkeyManager {}
+
 impl RealHotkeyManager {
     pub fn new() -> Self {
         Self {
