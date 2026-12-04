@@ -294,7 +294,7 @@ impl SshBackend for Ssh2Backend {
             AuthMethod::Key(private_key, passphrase) => {
                 sess.userauth_pubkey_memory(
                     user,
-                    None,
+                    None::<&str>,
                     private_key.expose_secret(),
                     passphrase.as_ref().map(|p| p.expose_secret().as_str()),
                 )
