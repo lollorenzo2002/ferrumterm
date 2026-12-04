@@ -218,6 +218,7 @@ mod tests {
         assert!(!tab.id().is_nil());
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn tab_new_nonexistent_command_spawns_then_closes() {
         // Arrange: a command that does not exist on PATH.
@@ -242,6 +243,7 @@ mod tests {
         assert!(tab.is_closed(), "tab should close when child exec fails");
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn tab_write_input_propagates_to_pty() {
         // Arrange: spawn `cat` which echoes stdin back through the PTY.

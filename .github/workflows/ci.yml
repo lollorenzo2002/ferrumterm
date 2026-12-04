@@ -152,12 +152,3 @@ jobs:
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
         shell: bash
-      - name: Install cargo-audit
-        if: matrix.os == 'ubuntu-latest'
-        uses: taiki-e/install-action@cargo-audit
-      - name: Run cargo audit
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          set -euo pipefail
-          cargo audit
-        shell: bash

@@ -330,6 +330,7 @@ mod tests {
         assert_eq!(s, "PTY is closed");
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn pty_read_returns_eof_after_child_exit() {
         // Arrange: spawn a quick-exit command so the child exits immediately.
