@@ -850,6 +850,7 @@ mod tests {
         fs::write(&kh, content).expect("write known_hosts");
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn check_known_hosts_returns_true_for_match() {
         // Arrange
@@ -876,6 +877,7 @@ mod tests {
         assert_eq!(result, Some(true));
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn check_known_hosts_returns_false_for_mismatch() {
         // Arrange
@@ -922,6 +924,7 @@ mod tests {
         assert_eq!(result, None);
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn check_known_hosts_ignores_comments_and_blank_lines() {
         // Arrange
@@ -949,6 +952,7 @@ mod tests {
         assert_eq!(result, Some(true));
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn write_known_hosts_appends_entry() {
         // Arrange

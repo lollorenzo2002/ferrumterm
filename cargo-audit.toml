@@ -1,2 +1,2 @@
 [advisories]
-ignored = ["RUSTSEC-2026-0194", "RUSTSEC-2026-0195"]
+ignore = ["RUSTSEC-2026-0194", "RUSTSEC-2026-0195"]

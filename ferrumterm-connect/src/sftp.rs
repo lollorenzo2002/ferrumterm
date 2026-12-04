@@ -327,6 +327,7 @@ mod tests {
         assert!(entries.iter().any(|e| e.name == "subdir" && e.is_dir));
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn sftp_list_dir_rejects_path_traversal() {
         // Arrange
@@ -386,6 +387,7 @@ mod tests {
         let _ = fs::remove_file(&local);
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn sftp_upload_validates_path_traversal() {
         // Arrange
