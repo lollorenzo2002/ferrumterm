@@ -28,6 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           mv rust-toolchain.toml rust-toolchain.toml.disabled
+        shell: bash
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
@@ -38,10 +39,12 @@ jobs:
         run: |
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
+        shell: bash
       - name: Run cargo fmt --check
         run: |
           set -euo pipefail
           cargo fmt --check --workspace
+        shell: bash
 
   clippy:
     runs-on: ${{ matrix.os }}
@@ -57,6 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           mv rust-toolchain.toml rust-toolchain.toml.disabled
+        shell: bash
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
@@ -67,10 +71,12 @@ jobs:
         run: |
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
+        shell: bash
       - name: Run cargo clippy
         run: |
           set -euo pipefail
           cargo clippy --workspace -- -D warnings
+        shell: bash
 
   test:
     runs-on: ${{ matrix.os }}
@@ -86,6 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           mv rust-toolchain.toml rust-toolchain.toml.disabled
+        shell: bash
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
@@ -95,18 +102,22 @@ jobs:
         run: |
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
+        shell: bash
       - name: Run cargo test
         run: |
           set -euo pipefail
           cargo test --workspace
+        shell: bash
       - name: Install cargo-llvm-cov
         run: |
           set -euo pipefail
           cargo install cargo-llvm-cov --version 0.9.2
+        shell: bash
       - name: Run coverage with 80% gate
         run: |
           set -euo pipefail
           cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
+        shell: bash
 
   check:
     runs-on: ${{ matrix.os }}
@@ -122,6 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           mv rust-toolchain.toml rust-toolchain.toml.disabled
+        shell: bash
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
@@ -131,15 +143,19 @@ jobs:
         run: |
           set -euo pipefail
           mv rust-toolchain.toml.disabled rust-toolchain.toml
+        shell: bash
       - name: Run cargo check
         run: |
           set -euo pipefail
           cargo check --workspace
+        shell: bash
       - name: Install cargo-audit
         run: |
           set -euo pipefail
           cargo install cargo-audit --version 0.19.0
+        shell: bash
       - name: Run cargo audit
         run: |
           set -euo pipefail
           cargo audit --audit-level=moderate
+        shell: bash
