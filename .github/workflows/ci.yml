@@ -66,7 +66,7 @@ jobs:
           cargo fmt --check --workspace
         shell: bash
 
-  fmt_ubuntu_1_88:
+  fmt_ubuntu_1.88:
     name: fmt — ubuntu-latest — 1.88
     runs-on: ubuntu-latest
     steps:
@@ -82,7 +82,7 @@ jobs:
           cargo fmt --check --workspace
         shell: bash
 
-  fmt_windows_1_88:
+  fmt_windows_1.88:
     name: fmt — windows-latest — 1.88
     runs-on: windows-latest
     steps:
@@ -150,7 +150,7 @@ jobs:
           cargo clippy --workspace -- -D warnings
         shell: bash
 
-  clippy_ubuntu_1_88:
+  clippy_ubuntu_1.88:
     name: clippy — ubuntu-latest — 1.88
     runs-on: ubuntu-latest
     steps:
@@ -166,7 +166,7 @@ jobs:
           cargo clippy --workspace -- -D warnings
         shell: bash
 
-  clippy_windows_1_88:
+  clippy_windows_1.88:
     name: clippy — windows-latest — 1.88
     runs-on: windows-latest
     steps:
@@ -252,7 +252,7 @@ jobs:
           cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
         shell: bash
 
-  test_ubuntu_1_88:
+  test_ubuntu_1.88:
     name: test — ubuntu-latest — 1.88
     runs-on: ubuntu-latest
     steps:
@@ -277,7 +277,7 @@ jobs:
           cargo llvm-cov --workspace --lcov --output-path lcov.info --minimum 80%
         shell: bash
 
-  test_windows_1_88:
+  test_windows_1.88:
     name: test — windows-latest — 1.88
     runs-on: windows-latest
     steps:
@@ -372,7 +372,7 @@ jobs:
           cargo audit --audit-level=moderate
         shell: bash
 
-  check_ubuntu_1_88:
+  check_ubuntu_1.88:
     name: check — ubuntu-latest — 1.88
     runs-on: ubuntu-latest
     steps:
@@ -397,7 +397,7 @@ jobs:
           cargo audit --audit-level=moderate
         shell: bash
 
-  check_windows_1_88:
+  check_windows_1.88:
     name: check — windows-latest — 1.88
     runs-on: windows-latest
     steps:
