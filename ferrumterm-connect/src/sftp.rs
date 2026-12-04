@@ -274,7 +274,7 @@ mod tests {
         fs::create_dir_all(&root).expect("create root dir");
         let canonical = std::fs::canonicalize(&root).expect("canonicalize root");
 
-        let mut combined = MockSftpBackend::new();
+        let combined = MockSftpBackend::new();
         let root_entries = vec![
             SftpEntry {
                 name: "hello.txt".to_string(),

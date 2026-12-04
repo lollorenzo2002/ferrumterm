@@ -839,6 +839,7 @@ mod tests {
 
     // --- check_known_hosts / write_known_hosts tests ---
 
+    #[allow(dead_code)]
     fn write_test_known_hosts(home: &Path, entries: &[(&str, &str)]) {
         let ssh_dir = home.join(".ssh");
         fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
