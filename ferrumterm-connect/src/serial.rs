@@ -135,7 +135,7 @@ impl SerialConnection {
                 .iter()
                 .flat_map(|b| {
                     if *b == b'\n' {
-                        [b'\r'].to_vec()
+                        b"\r".to_vec()
                     } else {
                         [*b].to_vec()
                     }
@@ -145,7 +145,7 @@ impl SerialConnection {
                 .iter()
                 .flat_map(|b| {
                     if *b == b'\r' {
-                        [b'\n'].to_vec()
+                        b"\n".to_vec()
                     } else {
                         [*b].to_vec()
                     }
@@ -154,7 +154,7 @@ impl SerialConnection {
             NewlineMode::CrLf => buf
                 .iter()
                 .flat_map(|b| match b {
-                    b'\r' | b'\n' => [b'\r', b'\n'].to_vec(),
+                    b'\r' | b'\n' => b"\r\n".to_vec(),
                     _ => [*b].to_vec(),
                 })
                 .collect::<Vec<u8>>(),
