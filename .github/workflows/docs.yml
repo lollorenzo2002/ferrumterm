@@ -33,6 +33,28 @@ jobs:
             echo "::error::Secrets found in target/doc/ — aborting deploy"
             exit 1
           fi
+      - name: Create root index.html redirect + .nojekyll
+        run: |
+          set -euo pipefail
+          cat > target/doc/index.html <<- 'EOF'
+          	<!DOCTYPE html>
+          	<html lang="it">
+          	<head>
+          	  <meta charset="utf-8">
+          	  <meta http-equiv="refresh" content="0; url=./ferrumterm_core/index.html">
+          	  <title>Documentazione FerrumTerm — redirect</title>
+          	</head>
+          	<body>
+          	  <p>
+          	    Reindirizzamento alla documentazione in corso…
+          	    <br>
+          	    Se non vieni reindirizzato, clicca
+          	    <a href="./ferrumterm_core/index.html">Vai alla documentazione</a>.
+          	  </p>
+          	</body>
+          	</html>
+          	EOF
+          touch target/doc/.nojekyll
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
