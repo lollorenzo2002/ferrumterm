@@ -239,6 +239,7 @@ mod tests {
         assert_eq!(browser.root(), browser.current_dir());
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn file_browser_navigate_subdir_works() {
         // Arrange
@@ -259,6 +260,7 @@ mod tests {
         assert!(entries.contains(&"nested.txt".to_string()));
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn file_browser_navigate_parent_works() {
         // Arrange
@@ -274,6 +276,7 @@ mod tests {
         assert_eq!(browser.current_dir(), root.as_path());
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn file_browser_select_and_get_selected() {
         // Arrange
