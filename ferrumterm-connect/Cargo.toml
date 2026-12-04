@@ -7,10 +7,6 @@ rust-version = "1.88"
 [dependencies]
 ssh2 = "0.9"
 tokio = { version = "1.44", features = ["full"] }
-
-[target.'cfg(windows)'.dependencies.ssh2]
-version = "0.9"
-features = ["openssl-on-win32"]
 futures = "0.3"
 serde = { version = "1.0", features = ["derive"] }
 tracing = "0.1"
@@ -19,5 +15,9 @@ secrecy = "0.8"
 zeroize = { version = "1.9", features = ["derive"] }
 ferrumterm-core = { path = "../ferrumterm-core" }
 uuid = { version = "=1.26.1", features = ["v4", "serde"] }
+
+[target.'cfg(windows)'.dependencies.ssh2]
+version = "0.9"
+features = ["openssl-on-win32"]
 
 [dev-dependencies]
