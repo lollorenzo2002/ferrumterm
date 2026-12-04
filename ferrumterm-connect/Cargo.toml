@@ -16,8 +16,4 @@ zeroize = { version = "1.9", features = ["derive"] }
 ferrumterm-core = { path = "../ferrumterm-core" }
 uuid = { version = "=1.26.1", features = ["v4", "serde"] }
 
-[target.'cfg(windows)'.dependencies.ssh2]
-version = "0.9"
-features = ["openssl-on-win32"]
-
 [dev-dependencies]
