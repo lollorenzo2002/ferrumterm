@@ -1,0 +1,210 @@
+name: E2E packages
+
+on:
+  workflow_run:
+    workflows: [release.yml]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag della release da testare (es. v1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-tag:
+    name: Resolve e valida tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Risolvi tag dal trigger
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${{ github.event.workflow_run.event.release.tag_name }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  test-linux-deb:
+    name: Test .deb su ubuntu-latest
+    needs: resolve-tag
+    if: needs.resolve-tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Valida tag con regex (anti-injection)
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.resolve-tag.outputs.tag }}"
+          if ! echo "$TAG" | grep -qE '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag non valido: $TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Scarica asset release per tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.validate.outputs.tag }}"
+          mkdir -p assets
+          gh release download "$TAG" \
+            --dir assets \
+            --pattern 'ferrumterm_*_amd64.deb' \
+            --pattern 'SHA256SUMS'
+
+      - name: Verifica integrità SHA256 del .deb
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB=$(ls assets/ferrumterm_*_amd64.deb | head -n1)
+          DEB_BASENAME=$(basename "$DEB")
+          EXPECTED=$(grep -E "  .*/${DEB_BASENAME}$" assets/SHA256SUMS | awk '{print $1}')
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Hash SHA256 non trovato per $DEB_BASENAME in SHA256SUMS"
+            exit 1
+          fi
+          ACTUAL=$(sha256sum "$DEB" | awk '{print $1}')
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::SHA256 mismatch per $DEB_BASENAME: atteso $EXPECTED, trovato $ACTUAL"
+            exit 1
+          fi
+          echo "deb_path=$DEB" >> "$GITHUB_OUTPUT"
+          echo "deb_basename=$DEB_BASENAME" >> "$GITHUB_OUTPUT"
+        id: deb
+
+      - name: Installa .deb con dpkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo dpkg -i "${{ steps.deb.outputs.deb_path }}"
+
+      - name: Verifica ferrumterm --help e --version
+        shell: bash
+        run: |
+          set -euo pipefail
+          ferrumterm --help >/dev/null
+          ferrumterm --version >/dev/null
+
+  test-linux-rpm:
+    name: Test .rpm su ubuntu-latest
+    needs: resolve-tag
+    if: needs.resolve-tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Valida tag con regex (anti-injection)
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.resolve-tag.outputs.tag }}"
+          if ! echo "$TAG" | grep -qE '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag non valido: $TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Scarica asset release per tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.validate.outputs.tag }}"
+          mkdir -p assets
+          gh release download "$TAG" \
+            --dir assets \
+            --pattern '*.rpm' \
+            --pattern 'SHA256SUMS'
+
+      - name: Verifica integrità SHA256 del .rpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          RPM=$(ls assets/*.rpm | head -n1)
+          RPM_BASENAME=$(basename "$RPM")
+          EXPECTED=$(grep -E "  .*/${RPM_BASENAME}$" assets/SHA256SUMS | awk '{print $1}')
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Hash SHA256 non trovato per $RPM_BASENAME in SHA256SUMS"
+            exit 1
+          fi
+          ACTUAL=$(sha256sum "$RPM" | awk '{print $1}')
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::SHA256 mismatch per $RPM_BASENAME: atteso $EXPECTED, trovato $ACTUAL"
+            exit 1
+          fi
+          echo "rpm_path=$RPM" >> "$GITHUB_OUTPUT"
+        id: rpm
+
+      - name: Installa rpm se necessario e installa .rpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rpm >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y rpm
+          fi
+          sudo rpm -i "${{ steps.rpm.outputs.rpm_path }}"
+
+      - name: Verifica binario ferrumterm
+        shell: bash
+        run: |
+          set -euo pipefail
+          ferrumterm --help >/dev/null
+          ferrumterm --version >/dev/null
+
+  test-windows-zip:
+    name: Test .zip su windows-latest
+    needs: resolve-tag
+    if: needs.resolve-tag.outputs.tag != ''
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Valida tag con regex (anti-injection)
+        id: validate
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.resolve-tag.outputs.tag }}"
+          if (-not ($tag -match '^v?[0-9]+\.[0-9]+\.[0-9]+$')) {
+            Write-Error "Tag non valido: $tag"
+            exit 1
+          }
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Scarica asset release per tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.validate.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path assets | Out-Null
+          gh release download "$tag" --dir assets --pattern '*.zip' --pattern 'SHA256SUMS'
+
+      - name: Estrae .zip
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path assets -Filter *.zip | Select-Object -First 1
+          Expand-Archive -Path $zip.FullName -DestinationPath assets/extracted -Force
+          echo "zip_dir=assets/extracted" >> $env:GITHUB_OUTPUT
+        id: extract
+
+      - name: Verifica ferrumterm.exe --help e --version
+        shell: pwsh
+        run: |
+          & "${{ steps.extract.outputs.zip_dir }}/ferrumterm.exe" --help >$null
+          & "${{ steps.extract.outputs.zip_dir }}/ferrumterm.exe" --version >$null

@@ -1,0 +1,83 @@
+name: Cargo audit schedulato
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  cargo-audit:
+    name: Esegue cargo audit su main
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.88
+
+      - name: Installa cargo-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --version 0.19.0
+
+      - name: Esegue cargo audit (senza --audit-level)
+        id: audit
+        shell: bash
+        run: |
+          set +euo pipefail
+          cargo audit > /tmp/audit_output.txt 2>&1
+          AUDIT_EXIT=$?
+          echo "exit_code=$AUDIT_EXIT" >> "$GITHUB_OUTPUT"
+          echo "output<<EOF" >> "$GITHUB_OUTPUT"
+          cat /tmp/audit_output.txt >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Gestione issue in base al risultato
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          EXIT_CODE="${{ steps.audit.outputs.exit_code }}"
+          AUDIT_OUTPUT="${{ steps.audit.outputs.output }}"
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            ISSUE_NUM=$(gh issue list --label security --label cargo-audit --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+            if [ -n "$ISSUE_NUM" ]; then
+              gh issue close "$ISSUE_NUM" --comment "cargo audit pulito: nessuna vulnerabilita trovata."
+              echo "Issue #$ISSUE_NUM chiusa (scan pulito)."
+            else
+              echo "Nessuna issue da chiudere. Scan pulito."
+            fi
+            exit 0
+          fi
+          ISSUE_NUM=$(gh issue list --label security --label cargo-audit --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          printf '%s\n' \
+            '## cargo audit report' \
+            '' \
+            'Vulnerabilita trovate nel scan schedulato.' \
+            '' \
+            "$AUDIT_OUTPUT" \
+            '' \
+            "Riferimento run: ${{ github.run_url }}" \
+            > /tmp/issue_body.md
+          if [ -n "$ISSUE_NUM" ]; then
+            gh issue edit "$ISSUE_NUM" --title "cargo audit: vulnerabilita trovate" --body-file /tmp/issue_body.md
+            gh issue reopen "$ISSUE_NUM" 2>/dev/null || true
+            echo "Issue #$ISSUE_NUM aggiornata con nuove vulnerabilita."
+          else
+            gh issue create \
+              --title "cargo audit: vulnerabilita trovate" \
+              --label security \
+              --label cargo-audit \
+              --body-file /tmp/issue_body.md
+            echo "Nuova issue creata per le vulnerabilita cargo audit."
+          fi
