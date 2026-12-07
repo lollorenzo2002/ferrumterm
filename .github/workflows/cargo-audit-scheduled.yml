@@ -75,14 +75,136 @@ jobs:
           fi
 
           ISSUE_NUM=$(gh issue list --label security --label cargo-audit --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+
+          # Pulisci i codici colore ANSI dall'output raw di cargo audit
+          sed 's/\x1b\[[0-9;]*m//g' /tmp/audit_output.txt > /tmp/audit_clean.txt
+
+          # Estrai i conteggi di vulnerabilita e warning
+          VULN_COUNT=$(grep -c '^error:' /tmp/audit_clean.txt 2>/dev/null || true)
+          WARN_COUNT=$(grep -c '^warning:' /tmp/audit_clean.txt 2>/dev/null || true)
+          VULN_COUNT=${VULN_COUNT:-0}
+          WARN_COUNT=${WARN_COUNT:-0}
+
+          # Costruisci il report Markdown strutturato
           {
             printf '%s\n' '## cargo audit report'
             printf '%s\n' ''
-            printf '%s\n' 'Vulnerabilita trovate nel scan schedulato.'
+            printf '%s\n' "Scan schedulato eseguito il $(date -u +'%Y-%m-%d %H:%M:%S UTC')."
             printf '%s\n' ''
-            cat /tmp/audit_output.txt
+            printf '%s\n' '| Tipo | Conteggio |'
+            printf '%s\n' '|------|-----------|'
+            printf '| Vulnerabilita | %s |\n' "$VULN_COUNT"
+            printf '| Warning | %s |\n' "$WARN_COUNT"
             printf '%s\n' ''
-            printf '%s\n' "Riferimento run: ${{ github.run_url }}"
+            printf '%s\n' '---'
+            printf '%s\n' ''
+            printf '%s\n' '### Vulnerabilita trovate'
+            printf '%s\n' ''
+            printf '%s\n' '| Crate | Versione | Severity | ID | Titolo | Soluzione |'
+            printf '%s\n' '|-------|----------|----------|----|--------|-----------|'
+
+            # Parsing dei blocchi di vulnerabilita (separati da righe vuote, iniziano con Crate:)
+            awk '
+              BEGIN { block = "" }
+              /^$/ {
+                if (block != "") {
+                  crate = ""; version = ""; title = ""; id = ""; severity = ""; solution = ""
+                  n = split(block, lines, "\n")
+                  for (i = 1; i <= n; i++) {
+                    if (lines[i] ~ /^Crate:/)       { crate = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", crate) }
+                    else if (lines[i] ~ /^Version:/) { version = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", version) }
+                    else if (lines[i] ~ /^Title:/)   { title = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", title) }
+                    else if (lines[i] ~ /^ID:/)      { id = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", id) }
+                    else if (lines[i] ~ /^Severity:/){ severity = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", severity) }
+                    else if (lines[i] ~ /^Solution:/){ solution = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", solution) }
+                  }
+                  if (crate != "" && severity != "") {
+                    gsub(/\|/, "\\|", title)
+                    gsub(/\|/, "\\|", solution)
+                    printf "| %s | %s | %s | %s | %s | %s |\n", crate, version, severity, id, title, solution
+                  }
+                  block = ""
+                }
+                next
+              }
+              { block = (block == "" ? $0 : block "\n" $0) }
+              END {
+                if (block != "") {
+                  crate = ""; version = ""; title = ""; id = ""; severity = ""; solution = ""
+                  n = split(block, lines, "\n")
+                  for (i = 1; i <= n; i++) {
+                    if (lines[i] ~ /^Crate:/)       { crate = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", crate) }
+                    else if (lines[i] ~ /^Version:/) { version = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", version) }
+                    else if (lines[i] ~ /^Title:/)   { title = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", title) }
+                    else if (lines[i] ~ /^ID:/)      { id = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", id) }
+                    else if (lines[i] ~ /^Severity:/){ severity = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", severity) }
+                    else if (lines[i] ~ /^Solution:/){ solution = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", solution) }
+                  }
+                  if (crate != "" && severity != "") {
+                    gsub(/\|/, "\\|", title)
+                    gsub(/\|/, "\\|", solution)
+                    printf "| %s | %s | %s | %s | %s | %s |\n", crate, version, severity, id, title, solution
+                  }
+                }
+              }
+            ' /tmp/audit_clean.txt
+
+            printf '%s\n' ''
+            printf '%s\n' '---'
+            printf '%s\n' ''
+            printf '%s\n' '### Warning (crate non mantenute o non sicure)'
+            printf '%s\n' ''
+            printf '%s\n' '| Crate | Versione | Tipo | ID | Titolo |'
+            printf '%s\n' '|-------|----------|------|----|--------|'
+
+            # Parsing dei blocchi di warning
+            awk '
+              BEGIN { block = "" }
+              /^$/ {
+                if (block != "") {
+                  crate = ""; version = ""; warning = ""; id = ""; title = ""
+                  n = split(block, lines, "\n")
+                  for (i = 1; i <= n; i++) {
+                    if (lines[i] ~ /^Crate:/)      { crate = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", crate) }
+                    else if (lines[i] ~ /^Version:/) { version = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", version) }
+                    else if (lines[i] ~ /^Warning:/) { warning = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", warning) }
+                    else if (lines[i] ~ /^ID:/)      { id = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", id) }
+                    else if (lines[i] ~ /^Title:/)   { title = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", title) }
+                  }
+                  if (crate != "" && warning != "") {
+                    gsub(/\|/, "\\|", warning)
+                    gsub(/\|/, "\\|", title)
+                    printf "| %s | %s | %s | %s | %s |\n", crate, version, warning, id, title
+                  }
+                  block = ""
+                }
+                next
+              }
+              { block = (block == "" ? $0 : block "\n" $0) }
+              END {
+                if (block != "") {
+                  crate = ""; version = ""; warning = ""; id = ""; title = ""
+                  n = split(block, lines, "\n")
+                  for (i = 1; i <= n; i++) {
+                    if (lines[i] ~ /^Crate:/)      { crate = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", crate) }
+                    else if (lines[i] ~ /^Version:/) { version = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", version) }
+                    else if (lines[i] ~ /^Warning:/) { warning = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", warning) }
+                    else if (lines[i] ~ /^ID:/)      { id = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", id) }
+                    else if (lines[i] ~ /^Title:/)   { title = substr(lines[i], index(lines[i], ":") + 1); sub(/^ +/, "", title) }
+                  }
+                  if (crate != "" && warning != "") {
+                    gsub(/\|/, "\\|", warning)
+                    gsub(/\|/, "\\|", title)
+                    printf "| %s | %s | %s | %s | %s |\n", crate, version, warning, id, title
+                  }
+                }
+              }
+            ' /tmp/audit_clean.txt
+
+            printf '%s\n' ''
+            printf '%s\n' '---'
+            printf '%s\n' ''
+            printf '%s\n' "Dettaglio tecnico completo disponibile nei log del workflow: ${{ github.run_url }}"
           } > /tmp/issue_body.md
 
           if [ -n "$ISSUE_NUM" ]; then
