@@ -21,13 +21,13 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: stable
+          toolchain: 1.97
 
       - name: Installa cargo-audit
         shell: bash
         run: |
           set -euo pipefail
-          cargo +stable install cargo-audit --version 0.19.0
+          cargo +1.97 install cargo-audit --version 0.19.0
 
       - name: Esegue cargo audit (senza --audit-level)
         id: audit
