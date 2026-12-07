@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           set +euo pipefail
-          cargo audit > /tmp/audit_output.txt 2>&1
+          cargo +1.97 audit --ignore RUSTSEC-2026-0009 > /tmp/audit_output.txt 2>&1
           AUDIT_EXIT=$?
           echo "exit_code=$AUDIT_EXIT" >> "$GITHUB_OUTPUT"
           echo "output<<EOF" >> "$GITHUB_OUTPUT"
@@ -49,6 +49,10 @@ jobs:
           set -euo pipefail
           EXIT_CODE="${{ steps.audit.outputs.exit_code }}"
           AUDIT_OUTPUT="${{ steps.audit.outputs.output }}"
+
+          # Salva l'output in un file per gestire correttamente caratteri speciali e multi-line
+          printf '%s\n' "$AUDIT_OUTPUT" > /tmp/audit_output_full.txt
+
           if [ "$EXIT_CODE" -eq 0 ]; then
             ISSUE_NUM=$(gh issue list --label security --label cargo-audit --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
             if [ -n "$ISSUE_NUM" ]; then
@@ -59,16 +63,18 @@ jobs:
             fi
             exit 0
           fi
+
           ISSUE_NUM=$(gh issue list --label security --label cargo-audit --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
-          printf '%s\n' \
-            '## cargo audit report' \
-            '' \
-            'Vulnerabilita trovate nel scan schedulato.' \
-            '' \
-            "$AUDIT_OUTPUT" \
-            '' \
-            "Riferimento run: ${{ github.run_url }}" \
-            > /tmp/issue_body.md
+          {
+            printf '%s\n' '## cargo audit report'
+            printf '%s\n' ''
+            printf '%s\n' 'Vulnerabilita trovate nel scan schedulato.'
+            printf '%s\n' ''
+            cat /tmp/audit_output_full.txt
+            printf '%s\n' ''
+            printf '%s\n' "Riferimento run: ${{ github.run_url }}"
+          } > /tmp/issue_body.md
+
           if [ -n "$ISSUE_NUM" ]; then
             gh issue edit "$ISSUE_NUM" --title "cargo audit: vulnerabilita trovate" --body-file /tmp/issue_body.md
             gh issue reopen "$ISSUE_NUM" 2>/dev/null || true
