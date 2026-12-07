@@ -21,7 +21,7 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: 1.88
+          toolchain: stable
 
       - name: Installa cargo-audit
         shell: bash
