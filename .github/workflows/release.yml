@@ -14,27 +14,20 @@ jobs:
     outputs:
       version: ${{ steps.extract_version.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-
       - name: Extract version from tag
         id: extract_version
         run: |
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Validate version tag
-        run: |
-          set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Invalid version tag: ${GITHUB_REF_NAME}"
-            exit 1
-          fi
-
-      - name: Install Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+      - uses: ./.github/workflows/release-build.yml
         with:
+          os: ubuntu-latest
           toolchain: 1.88
+          version: ${{ steps.extract_version.outputs.version }}
+          run-cargo-audit: false
+        secrets:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install system packaging tools
         run: |
@@ -50,11 +43,6 @@ jobs:
         run: |
           set -euo pipefail
           cargo audit --audit-level=moderate
-
-      - name: Build release binary
-        run: |
-          set -euo pipefail
-          cargo build --workspace --release --bin ferrumterm
 
       - name: Prepare .deb source tree
         run: |
@@ -104,32 +92,20 @@ jobs:
     outputs:
       version: ${{ steps.extract_version.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-
       - name: Extract version from tag
         id: extract_version
         run: |
           $ErrorActionPreference = 'Stop'
           echo "version=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_OUTPUT
 
-      - name: Validate version tag
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
-          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
-            Write-Error "Invalid version tag: $($env:GITHUB_REF_NAME)"
-            exit 1
-          }
-
-      - name: Install Rust toolchain 1.88
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+      - uses: ./.github/workflows/release-build.yml
         with:
+          os: windows-latest
           toolchain: 1.88
-
-      - name: Build release binary
-        run: |
-          $ErrorActionPreference = 'Stop'
-          cargo build --workspace --release --bin ferrumterm
+          version: ${{ steps.extract_version.outputs.version }}
+          run-cargo-audit: false
+        secrets:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create Windows zip package
         run: |

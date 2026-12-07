@@ -1,0 +1,82 @@
+name: Release Build (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+        description: Runner OS (ubuntu-latest | windows-latest)
+      toolchain:
+        required: true
+        type: string
+        description: Rust toolchain (1.88 | stable)
+      version:
+        required: true
+        type: string
+        description: Versione semver estratta dal tag (senza v)
+      run-cargo-audit:
+        required: false
+        type: boolean
+        default: true
+      build-bin:
+        required: false
+        type: string
+        default: ferrumterm
+    outputs:
+      version:
+        description: Versione semver validata
+        value: ${{ jobs.build.outputs.version }}
+      binary-path:
+        description: Percorso assoluto del binario release
+        value: ${{ jobs.build.outputs.binary-path }}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.os }}
+    outputs:
+      version: ${{ steps.extract_version.outputs.version }}
+      binary-path: ${{ steps.binary_path.outputs.path }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Validate semver
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! echo "${{ inputs.version }}" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid version tag: ${{ inputs.version }}"
+            exit 1
+          fi
+
+      - uses: ./.github/actions/rust-setup
+        with:
+          toolchain: ${{ inputs.toolchain }}
+
+      - name: Cargo audit (condizionale)
+        if: ${{ inputs.run-cargo-audit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --version 0.19.0
+          cargo audit --audit-level=moderate
+
+      - name: Build release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ${{ inputs.build-bin }}
+
+      - name: Export binary path
+        id: binary_path
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ inputs.os }}" in
+            *windows*)
+              echo "path=target/release/${{ inputs.build-bin }}.exe" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "path=target/release/${{ inputs.build-bin }}" >> "$GITHUB_OUTPUT"
+              ;;
+          esac

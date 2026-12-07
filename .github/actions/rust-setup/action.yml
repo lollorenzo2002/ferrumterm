@@ -1,0 +1,52 @@
+name: Rust Setup
+description: Setup toolchain + Cargo cache per un job CI (repo-specific)
+inputs:
+  toolchain:
+    required: true
+    description: Rust toolchain (stable | 1.88)
+  components:
+    required: false
+    description: Componenti da installare (es. rustfmt, clippy, llvm-tools-preview)
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+    - name: Disable rust-toolchain pin for stable matrix
+      if: inputs.toolchain == 'stable'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mv rust-toolchain.toml rust-toolchain.toml.disabled
+
+    - name: Setup Rust toolchain
+      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+      with:
+        toolchain: ${{ inputs.toolchain }}
+        components: ${{ inputs.components }}
+
+    - name: Restore rust-toolchain pin
+      if: inputs.toolchain == 'stable'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mv rust-toolchain.toml.disabled rust-toolchain.toml
+
+    - name: Cache cargo registry
+      uses: actions/cache@c8d2940331e9948148ce9a90735e93f4a02ef3d9
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+        key: cargo-registry-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: |
+          cargo-registry-${{ runner.os }}-
+
+    - name: Cache cargo target
+      uses: actions/cache@c8d2940331e9948148ce9a90735e93f4a02ef3d9
+      with:
+        path: target
+        key: cargo-target-${{ runner.os }}-${{ inputs.toolchain }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: |
+          cargo-target-${{ runner.os }}-${{ inputs.toolchain }}-
