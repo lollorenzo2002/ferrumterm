@@ -27,6 +27,12 @@ jobs:
         with:
           toolchain: ${{ matrix.toolchain }}
           components: rustfmt
+      - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml.disabled rust-toolchain.toml
+        shell: bash
       - name: Run cargo fmt --check
         run: |
           set -euo pipefail
@@ -46,6 +52,12 @@ jobs:
         with:
           toolchain: ${{ matrix.toolchain }}
           components: clippy
+      - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml.disabled rust-toolchain.toml
+        shell: bash
       - name: Run cargo clippy
         run: |
           set -euo pipefail
@@ -65,6 +77,12 @@ jobs:
         with:
           toolchain: ${{ matrix.toolchain }}
           components: llvm-tools-preview
+      - name: Restore rust-toolchain pin
+        if: matrix.toolchain == 'stable'
+        run: |
+          set -euo pipefail
+          mv rust-toolchain.toml.disabled rust-toolchain.toml
+        shell: bash
       - name: Run cargo test
         run: |
           set -euo pipefail
