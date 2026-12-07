@@ -199,11 +199,24 @@ mod unix {
                 return true;
             }
             // Non-blocking check whether the child has exited.
+            //
+            // `waitpid(WNOHANG)` returns:
+            //   0            -> child still running
+            //   pid > 0      -> child exited, reaped with that pid
+            //   -1           -> error: inspect errno
+            //     ECHILD     -> no such child (already reaped) => closed
+            //     EINTR      -> interrupted by a signal => child may still be running
+            //     anything   -> treat conservatively as still running
             unsafe {
                 let mut status: libc::c_int = 0;
                 match libc::waitpid(self.pid as libc::pid_t, &mut status, libc::WNOHANG) {
-                    0 => false, // still running
-                    _ => true,  // exited
+                    0 => false,
+                    n if n > 0 => true,
+                    -1 => {
+                        let err = *libc::__errno_location();
+                        err == libc::ECHILD
+                    }
+                    _ => false,
                 }
             }
         }
