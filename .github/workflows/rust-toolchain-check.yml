@@ -1,0 +1,126 @@
+name: Controllo versione rust-toolchain
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: rust-toolchain-check
+  cancel-in-progress: false
+
+jobs:
+  check-rust-toolchain:
+    name: Controlla versione rust-toolchain
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Legge versione corrente da rust-toolchain.toml
+        id: current-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          CURRENT_CHANNEL=$(grep -E '^channel\s*=\s*"[^"]+"' rust-toolchain.toml | head -n1)
+          if [ -z "$CURRENT_CHANNEL" ]; then
+            echo "Impossibile trovare il campo channel in rust-toolchain.toml" >&2
+            exit 1
+          fi
+          CURRENT_VERSION=$(echo "$CURRENT_CHANNEL" | sed -E 's/^channel\s*=\s*"([^"]+)"/\1/')
+          if [ -z "$CURRENT_VERSION" ]; then
+            echo "Impossibile estrarre la versione dal campo channel" >&2
+            exit 1
+          fi
+          echo "current=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Recupera ultima versione stabile di Rust
+        id: stable-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          STABLE_TOML=$(curl --fail --silent --show-error https://static.rust-lang.org/dist/channel-rust-stable.toml)
+          STABLE_VERSION=$(echo "$STABLE_TOML" | grep -E '^version\s*=\s*"[^"]+"' | head -n1 | sed -E 's/^version\s*=\s*"([^"]+)"/\1/')
+          if [ -z "$STABLE_VERSION" ]; then
+            echo "Impossibile estrarre la versione stabile da channel-rust-stable.toml" >&2
+            exit 1
+          fi
+          echo "stable=$STABLE_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Confronta versioni
+        id: comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          CURRENT="${{ steps.current-version.outputs.current }}"
+          STABLE="${{ steps.stable-version.outputs.stable }}"
+          IFS='.' read -r C_MAJOR C_MINOR C_PATCH <<< "$CURRENT"
+          IFS='.' read -r S_MAJOR S_MINOR S_PATCH <<< "$STABLE"
+          C_MAJOR=${C_MAJOR:-0}; C_MINOR=${C_MINOR:-0}; C_PATCH=${C_PATCH:-0}
+          S_MAJOR=${S_MAJOR:-0}; S_MINOR=${S_MINOR:-0}; S_PATCH=${S_PATCH:-0}
+          if [ "$S_MAJOR" -gt "$C_MAJOR" ]; then
+            UPDATE_AVAILABLE=true
+          elif [ "$S_MAJOR" -eq "$C_MAJOR" ] && [ "$S_MINOR" -gt "$C_MINOR" ]; then
+            UPDATE_AVAILABLE=true
+          elif [ "$S_MAJOR" -eq "$C_MAJOR" ] && [ "$S_MINOR" -eq "$C_MINOR" ] && [ "$S_PATCH" -gt "$C_PATCH" ]; then
+            UPDATE_AVAILABLE=true
+          else
+            UPDATE_AVAILABLE=false
+          fi
+          echo "update_available=$UPDATE_AVAILABLE" >> "$GITHUB_OUTPUT"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "stable=$STABLE" >> "$GITHUB_OUTPUT"
+
+      - name: Prepara corpo issue
+        if: steps.comparison.outputs.update_available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            '# Aggiornamento toolchain Rust disponibile' \
+            '' \
+            "La versione stabile di Rust e' disponibile e supera la versione pinata in rust-toolchain.toml." \
+            '' \
+            "- Versione corrente: ${{ steps.comparison.outputs.current }}" \
+            "- Versione disponibile: ${{ steps.comparison.outputs.stable }}" \
+            '' \
+            "Riferimento run: ${{ github.run_url }}" \
+            '' \
+            'Aggiorna il campo channel in rust-toolchain.toml e apri una PR per adottare la nuova toolchain stabile.' \
+            > /tmp/rust-toolchain-issue-body.md
+
+      - name: Verifica issue esistente con etichetta toolchain
+        if: steps.comparison.outputs.update_available == 'true'
+        id: existing-issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ISSUE_NUM=$(gh issue list --label toolchain --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          echo "issue_number=$ISSUE_NUM" >> "$GITHUB_OUTPUT"
+
+      - name: Crea o aggiorna issue toolchain
+        if: steps.comparison.outputs.update_available == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ISSUE_NUM="${{ steps.existing-issue.outputs.issue_number }}"
+          if [ -n "$ISSUE_NUM" ]; then
+            gh issue edit "$ISSUE_NUM" --title "toolchain: Rust stabile aggiornata a ${{ steps.comparison.outputs.stable }}" --body-file /tmp/rust-toolchain-issue-body.md
+            echo "Issue #$ISSUE_NUM aggiornata."
+          else
+            gh issue create \
+              --title "toolchain: Rust stabile aggiornata a ${{ steps.comparison.outputs.stable }}" \
+              --label toolchain \
+              --label maintenance \
+              --body-file /tmp/rust-toolchain-issue-body.md
+            echo "Nuova issue toolchain creata."
+          fi
