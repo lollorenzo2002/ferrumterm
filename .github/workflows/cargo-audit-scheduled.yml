@@ -204,7 +204,7 @@ jobs:
             printf '%s\n' ''
             printf '%s\n' '---'
             printf '%s\n' ''
-            printf '%s\n' "Dettaglio tecnico completo disponibile nei log del workflow: ${{ github.run_url }}"
+            printf '%s\n' "Dettaglio tecnico completo disponibile nei log del workflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           } > /tmp/issue_body.md
 
           if [ -n "$ISSUE_NUM" ]; then
