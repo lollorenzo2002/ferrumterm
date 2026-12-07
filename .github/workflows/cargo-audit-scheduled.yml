@@ -48,11 +48,13 @@ jobs:
         run: |
           set -euo pipefail
           EXIT_CODE="${{ steps.audit.outputs.exit_code }}"
-          AUDIT_OUTPUT="${{ steps.audit.outputs.output }}"
 
-          # Salva l'output in un file per gestire correttamente caratteri speciali e multi-line
-          printf '%s\n' "$AUDIT_OUTPUT" > /tmp/audit_output_full.txt
-
+          # L'output di cargo audit è già stato salvato dal primo step su
+          # /tmp/audit_output.txt. Gli step condividono il filesystem nello
+          # stesso job, quindi lo leggiamo direttamente invece di passare
+          # attraverso steps.audit.outputs.output (il cui contenuto multi-line
+          # contenente URL verrebbe interpolato come comandi shell da GitHub
+          # Actions, causando exit 127).
           if [ "$EXIT_CODE" -eq 0 ]; then
             ISSUE_NUM=$(gh issue list --label security --label cargo-audit --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
             if [ -n "$ISSUE_NUM" ]; then
@@ -70,7 +72,7 @@ jobs:
             printf '%s\n' ''
             printf '%s\n' 'Vulnerabilita trovate nel scan schedulato.'
             printf '%s\n' ''
-            cat /tmp/audit_output_full.txt
+            cat /tmp/audit_output.txt
             printf '%s\n' ''
             printf '%s\n' "Riferimento run: ${{ github.run_url }}"
           } > /tmp/issue_body.md
