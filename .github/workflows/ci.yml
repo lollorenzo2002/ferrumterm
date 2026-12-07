@@ -22,6 +22,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         toolchain: [stable]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: ./.github/actions/rust-setup
         with:
           toolchain: ${{ matrix.toolchain }}
@@ -40,6 +41,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         toolchain: [stable]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: ./.github/actions/rust-setup
         with:
           toolchain: ${{ matrix.toolchain }}
@@ -58,6 +60,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         toolchain: [stable, 1.88]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: ./.github/actions/rust-setup
         with:
           toolchain: ${{ matrix.toolchain }}

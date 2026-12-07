@@ -26,8 +26,6 @@ jobs:
           toolchain: 1.88
           version: ${{ steps.extract_version.outputs.version }}
           run-cargo-audit: false
-        secrets:
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install system packaging tools
         run: |
@@ -104,8 +102,6 @@ jobs:
           toolchain: 1.88
           version: ${{ steps.extract_version.outputs.version }}
           run-cargo-audit: false
-        secrets:
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create Windows zip package
         run: |
