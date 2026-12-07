@@ -32,7 +32,7 @@ runs:
         mv rust-toolchain.toml.disabled rust-toolchain.toml
 
     - name: Cache cargo registry
-      uses: actions/cache@c8d2940331e9948148ce9a90735e93f4a02ef3d9
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: |
           ~/.cargo/registry
@@ -42,7 +42,7 @@ runs:
           cargo-registry-${{ runner.os }}-
 
     - name: Cache cargo target
-      uses: actions/cache@c8d2940331e9948148ce9a90735e93f4a02ef3d9
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: target
         key: cargo-target-${{ runner.os }}-${{ inputs.toolchain }}-${{ hashFiles('Cargo.lock') }}
