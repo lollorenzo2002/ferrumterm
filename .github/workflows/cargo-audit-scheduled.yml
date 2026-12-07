@@ -41,6 +41,14 @@ jobs:
           cat /tmp/audit_output.txt >> "$GITHUB_OUTPUT"
           echo "EOF" >> "$GITHUB_OUTPUT"
 
+      - name: Assicura etichette issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create security --description "Security related issues" --color "ff0000" 2>/dev/null || true
+          gh label create cargo-audit --description "cargo audit scan results" --color "0e8a16" 2>/dev/null || true
+
       - name: Gestione issue in base al risultato
         shell: bash
         env:
