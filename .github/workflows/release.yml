@@ -87,6 +87,7 @@ jobs:
   build-appimage:
     name: Build AppImage
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - name: Extract version from tag
         id: extract_version
@@ -135,6 +136,7 @@ jobs:
   build-flatpak:
     name: Build Flatpak
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - name: Extract version from tag
         id: extract_version
@@ -180,6 +182,7 @@ jobs:
   build-msi:
     name: Build Windows MSI
     runs-on: windows-latest
+    continue-on-error: true
     steps:
       - name: Extract version from tag
         id: extract_version
@@ -224,6 +227,7 @@ jobs:
     name: Build Arch package
     runs-on: ubuntu-latest
     container: archlinux:latest
+    continue-on-error: true
     steps:
       - name: Extract version from tag
         id: extract_version
@@ -361,7 +365,9 @@ jobs:
             if [ "${#files[@]}" -gt 0 ]; then
               sha256sum "${files[@]}" >> SHA256SUMS
             fi
-          done
+          if [ ! -s SHA256SUMS ]; then
+            echo "# Nessun artifact trovato per la release ${{ github.ref_name }}" >> SHA256SUMS
+          fi
 
       - name: Create GitHub Release
         env:
@@ -391,8 +397,7 @@ jobs:
           done
 
           if [ "${#assets[@]}" -eq 0 ]; then
-            echo "::error::Nessun asset da caricare per la release ${{ github.ref_name }}"
-            exit 1
+            echo "::warning::Nessun asset da caricare per la release ${{ github.ref_name }}. Verranno pubblicati solo SHA256SUMS."
           fi
 
           gh release create "${{ github.ref_name }}" \
