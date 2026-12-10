@@ -348,4 +348,9 @@ jobs:
             --prerelease=false \
             release-assets/linux-assets/* \
             release-assets/windows-assets/* \
+            release-assets/appimage/*.AppImage \
+            release-assets/flatpak/*.flatpak \
+            release-assets/arch-pkg/*.pkg.tar.zst \
+            release-assets/msi/*.msi \
+            release-assets/windows-exe/*.exe \
             SHA256SUMS
