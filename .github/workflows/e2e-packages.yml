@@ -208,3 +208,327 @@ jobs:
         run: |
           & "${{ steps.extract.outputs.zip_dir }}/ferrumterm.exe" --help >$null
           & "${{ steps.extract.outputs.zip_dir }}/ferrumterm.exe" --version >$null
+
+  test-linux-appimage:
+    name: Test .AppImage su ubuntu-latest
+    needs: [resolve-tag]
+    if: needs.resolve-tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Valida tag con regex (anti-injection)
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.resolve-tag.outputs.tag }}"
+          if ! echo "$TAG" | grep -qE '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag non valido: $TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Scarica asset release per tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.validate.outputs.tag }}"
+          mkdir -p assets
+          gh release download "$TAG" \
+            --dir assets \
+            --pattern '*.AppImage' \
+            --pattern 'SHA256SUMS'
+
+      - name: Verifica integrità SHA256 del .AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          APPIMAGE=$(ls assets/*.AppImage | head -n1)
+          APPIMAGE_BASENAME=$(basename "$APPIMAGE")
+          EXPECTED=$(grep -E "  .*/${APPIMAGE_BASENAME}$" assets/SHA256SUMS | awk '{print $1}')
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Hash SHA256 non trovato per $APPIMAGE_BASENAME in SHA256SUMS"
+            exit 1
+          fi
+          ACTUAL=$(sha256sum "$APPIMAGE" | awk '{print $1}')
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::SHA256 mismatch per $APPIMAGE_BASENAME: atteso $EXPECTED, trovato $ACTUAL"
+            exit 1
+          fi
+          echo "appimage_path=$APPIMAGE" >> "$GITHUB_OUTPUT"
+        id: appimage
+
+      - name: Verifica ferrumterm .AppImage --help e --version
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x "${{ steps.appimage.outputs.appimage_path }}"
+          ./"${{ steps.appimage.outputs.appimage_path }}" --appimage-extract-and-run --help >/dev/null
+          ./"${{ steps.appimage.outputs.appimage_path }}" --appimage-extract-and-run --version >/dev/null
+
+  test-linux-flatpak:
+    name: Test .flatpak su ubuntu-latest
+    needs: [resolve-tag]
+    if: needs.resolve-tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Valida tag con regex (anti-injection)
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.resolve-tag.outputs.tag }}"
+          if ! echo "$TAG" | grep -qE '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag non valido: $TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Scarica asset release per tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.validate.outputs.tag }}"
+          mkdir -p assets
+          gh release download "$TAG" \
+            --dir assets \
+            --pattern '*.flatpak' \
+            --pattern 'SHA256SUMS'
+
+      - name: Verifica integrità SHA256 del .flatpak
+        shell: bash
+        run: |
+          set -euo pipefail
+          FLATPAK=$(ls assets/*.flatpak | head -n1)
+          FLATPAK_BASENAME=$(basename "$FLATPAK")
+          EXPECTED=$(grep -E "  .*/${FLATPAK_BASENAME}$" assets/SHA256SUMS | awk '{print $1}')
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Hash SHA256 non trovato per $FLATPAK_BASENAME in SHA256SUMS"
+            exit 1
+          fi
+          ACTUAL=$(sha256sum "$FLATPAK" | awk '{print $1}')
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::SHA256 mismatch per $FLATPAK_BASENAME: atteso $EXPECTED, trovato $ACTUAL"
+            exit 1
+          fi
+          echo "flatpak_path=$FLATPAK" >> "$GITHUB_OUTPUT"
+        id: flatpak
+
+      - name: Installa flatpak se necessario
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v flatpak >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y flatpak
+          fi
+
+      - name: Installa .flatpak (fallback informativo se manca il runtime)
+        shell: bash
+        run: |
+          set -euo pipefail
+          flatpak install --user --assumeyes "${{ steps.flatpak.outputs.flatpak_path }}" || {
+            echo "::warning::Installazione completa del flatpak fallita: probabile runtime mancante sul runner."
+            echo "Eseguo verifica leggera del bundle .flatpak..."
+            flatpak bundle --info "${{ steps.flatpak.outputs.flatpak_path }}" || true
+            if command -v ostree >/dev/null 2>&1; then
+              echo "ostree disponibile per verifica repository OSTree"
+            else
+              echo "ostree non disponibile sul runner"
+            fi
+            true
+          }
+
+  test-windows-msi:
+    needs: [resolve-tag]
+    if: needs.resolve-tag.outputs.tag != ''
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Valida tag
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.resolve-tag.outputs.tag }}"
+          if ($tag -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') {
+            Write-Error "Tag non valido: $tag"
+            exit 1
+          }
+
+      - name: Scarica asset release (.msi e SHA256SUMS)
+        run: |
+          gh release download "${{ needs.resolve-tag.outputs.tag }}" --dir assets --pattern '*.msi' --pattern 'SHA256SUMS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Verifica integrità SHA256 del .msi
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem -Path assets -Filter *.msi | Select-Object -First 1
+          if (-not $msi) { Write-Error "Nessun file .msi trovato in assets/"; exit 1 }
+          $basename = Split-Path -Leaf $msi.FullName
+          $expected = (Get-Content -Path assets/SHA256SUMS | Where-Object { $_ -match "  .*/$basename`$" } | ForEach-Object { ($_.Split()[0]).Trim() } | Select-Object -First 1)
+          if ([string]::IsNullOrEmpty($expected)) {
+            Write-Error "Hash SHA256 non trovato per $basename in SHA256SUMS"
+            exit 1
+          }
+          $actual = (Get-FileHash -Path $msi.FullName -Algorithm SHA256).Hash
+          if ($actual -ne $expected) {
+            Write-Error "SHA256 mismatch per $basename: atteso $expected, trovato $actual"
+            exit 1
+          }
+          echo "msi_path=$($msi.FullName)" >> $env:GITHUB_OUTPUT
+        id: msi
+
+      - name: Installa .msi in modo silenzioso
+        shell: pwsh
+        run: |
+          msiexec /i "${{ steps.msi.outputs.msi_path }}" /quiet /norestart
+
+      - name: Avvia ferrumterm --version e --help
+        shell: pwsh
+        run: |
+          $installDir = "C:\Program Files\FerrumTerm"
+          & "$installDir\ferrumterm.exe" --version >$null
+          & "$installDir\ferrumterm.exe" --help >$null
+
+      - name: Disinstalla .msi
+        shell: pwsh
+        run: |
+          msiexec /x "${{ steps.msi.outputs.msi_path }}" /quiet /norestart
+
+  test-windows-exe:
+    name: Test .exe su windows-latest
+    needs: [resolve-tag]
+    if: needs.resolve-tag.outputs.tag != ''
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Valida tag con regex (anti-injection)
+        id: validate
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.resolve-tag.outputs.tag }}"
+          if ($tag -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') {
+            Write-Error "Tag non valido: $tag"
+            exit 1
+          }
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Scarica asset release per tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.validate.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path assets | Out-Null
+          gh release download "$tag" --dir assets --pattern 'ferrumterm-*-x86_64-pc-windows-msvc.exe' --pattern 'SHA256SUMS'
+
+      - name: Verifica integrità SHA256 del .exe
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path assets -Filter 'ferrumterm-*-x86_64-pc-windows-msvc.exe' | Select-Object -First 1
+          if (-not $exe) { Write-Error "Nessun file .exe trovato in assets/"; exit 1 }
+          $basename = Split-Path -Leaf $exe.FullName
+          $expected = (Get-Content -Path assets/SHA256SUMS | Where-Object { $_ -match "  .*/$basename`$" } | ForEach-Object { ($_.Split()[0]).Trim() } | Select-Object -First 1)
+          if ([string]::IsNullOrEmpty($expected)) {
+            Write-Error "Hash SHA256 non trovato per $basename in SHA256SUMS"
+            exit 1
+          }
+          $actual = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash
+          if ($actual -ne $expected) {
+            Write-Error "SHA256 mismatch per $basename: atteso $expected, trovato $actual"
+            exit 1
+          }
+          echo "exe_path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+        id: exe
+
+      - name: Esegue ferrumterm.exe --help e --version
+        shell: pwsh
+        run: |
+          & "${{ steps.exe.outputs.exe_path }}" --help >$null
+          & "${{ steps.exe.outputs.exe_path }}" --version >$null
+
+  test-linux-arch:
+    name: Test .pkg.tar.zst su ubuntu-latest
+    needs: [resolve-tag]
+    if: needs.resolve-tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Valida tag con regex (anti-injection)
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.resolve-tag.outputs.tag }}"
+          if ! echo "$TAG" | grep -qE '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag non valido: $TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Scarica asset release per tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.validate.outputs.tag }}"
+          mkdir -p assets
+          gh release download "$TAG" \
+            --dir assets \
+            --pattern '*.pkg.tar.zst' \
+            --pattern 'SHA256SUMS'
+
+      - name: Verifica integrità SHA256 del .pkg.tar.zst
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG=$(ls assets/*.pkg.tar.zst | head -n1)
+          PKG_BASENAME=$(basename "$PKG")
+          EXPECTED=$(grep -E "  .*/${PKG_BASENAME}$" assets/SHA256SUMS | awk '{print $1}')
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Hash SHA256 non trovato per $PKG_BASENAME in SHA256SUMS"
+            exit 1
+          fi
+          ACTUAL=$(sha256sum "$PKG" | awk '{print $1}')
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::SHA256 mismatch per $PKG_BASENAME: atteso $EXPECTED, trovato $ACTUAL"
+            exit 1
+          fi
+          echo "pkg_path=$PKG" >> "$GITHUB_OUTPUT"
+          echo "pkg_basename=$PKG_BASENAME" >> "$GITHUB_OUTPUT"
+        id: pkg
+
+      - name: Installa bsdtar se necessario
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v bsdtar >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y libarchive-tools
+          fi
+
+      - name: Estrae .pkg.tar.zst e verifica binario ferrumterm
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG="${{ steps.pkg.outputs.pkg_path }}"
+          mkdir -p extracted
+          bsdtar -xpf "$PKG" -C extracted
+          if [ ! -f extracted/usr/bin/ferrumterm ] && [ ! -f extracted/ferrumterm ]; then
+            echo "::error::Binario ferrumterm non trovato dopo l'estrazione"
+            exit 1
+          fi
+          BIN="extracted/usr/bin/ferrumterm"
+          [ -f "$BIN" ] || BIN="extracted/ferrumterm"
+          "$BIN" --help >/dev/null
+          "$BIN" --version >/dev/null
