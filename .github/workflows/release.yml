@@ -153,11 +153,16 @@ jobs:
           set -euo pipefail
           sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
 
+      - name: Add Flathub remote
+        run: |
+          set -euo pipefail
+          flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+
       - name: Install Flatpak runtime and SDK
         run: |
           set -euo pipefail
-          flatpak install --assumeyes flathub org.freedesktop.Platform//24.08 || true
-          flatpak install --assumeyes flathub org.freedesktop.Sdk//24.08 || true
+          flatpak install --assumeyes flathub org.freedesktop.Platform//24.08
+          flatpak install --assumeyes flathub org.freedesktop.Sdk//24.08
 
       - name: Build Flatpak bundle
         run: |
@@ -219,6 +224,11 @@ jobs:
         run: |
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout with full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
 
       - uses: ./.github/workflows/release-build.yml
         with:
@@ -356,7 +366,7 @@ jobs:
 
           if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
             echo "Release già esistente per ${{ github.ref_name }}, elimino e ricreo"
-            gh release delete "${{ github.ref_name }}" --yes
+            gh release delete "${{ github.ref_name }}" --yes || true
           fi
 
           assets=()
