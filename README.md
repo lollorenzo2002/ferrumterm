@@ -32,7 +32,6 @@ FerrumTerm is a fast, modern, cross-platform terminal emulator built in Rust. It
 |---|---|
 | Rust | 1.88+ |
 | Windows | Windows 10 or 11 |
-| macOS | macOS 10.15+ |
 | Linux | Any modern distribution with glibc and X11/Wayland |
 
 ## Installation from source
@@ -55,7 +54,6 @@ On first launch FerrumTerm creates its configuration directory under the platfor
 | Platform | Config directory |
 |---|---|
 | Windows | `%APPDATA%\FerrumTerm\` |
-| macOS | `~/Library/Application Support/FerrumTerm/` |
 | Linux | `~/.config/ferrumterm/` |
 
 A default `config.toml` is written on first run. Edit it to customize appearance, behavior, and connections.
@@ -129,7 +127,7 @@ serial_default_newline = "crlf"
 
 ## Security
 
-- **Secret storage**: Passwords, SSH keys, and connection credentials are stored in the operating system's keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) rather than in plain-text config files.
+- **Secret storage**: Passwords, SSH keys, and connection credentials are stored in the operating system's keychain (Windows Credential Manager, Linux Secret Service) rather than in plain-text config files.
 - **SSH host key verification**: Every SSH host key is checked against `known_hosts`. New hosts are handled with trust-on-first-use (TOFU) and must be explicitly accepted before connecting.
 - **Notifications**: Desktop notification payloads are sanitized before display — no raw terminal output or connection data is sent to the notification server.
 - **Cleartext warning**: Telnet transmits data unencrypted. It is disabled by default and must be explicitly enabled in `config.toml`.
