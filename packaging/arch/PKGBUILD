@@ -27,4 +27,5 @@ package() {
   install -Dm644 packaging/debian/usr/share/applications/ferrumterm.desktop "$pkgdir/usr/share/applications/ferrumterm.desktop"
   install -Dm644 packaging/debian/usr/share/icons/hicolor/256x256/apps/ferrumterm.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/ferrumterm.png"
   install -Dm644 packaging/debian/usr/share/man/man1/ferrumterm.1.gz "$pkgdir/usr/share/man/man1/ferrumterm.1.gz"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

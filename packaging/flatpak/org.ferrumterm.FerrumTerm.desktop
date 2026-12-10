@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=FerrumTerm
+GenericName=Terminal Emulator
+Comment=Fast, modern cross-platform terminal emulator in Rust
+Exec=ferrumterm
+Icon=org.ferrumterm.FerrumTerm
+Terminal=false
+Type=Application
+Categories=System;TerminalEmulator;Network;
+Keywords=terminal;ssh;telnet;serial;tmux;
+StartupNotify=true

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# AppRun — entry point dell'AppImage FerrumTerm.
+# Esegue il binario reale presente in $APPDIR/usr/bin/ferrumterm.
+set -euo pipefail
+
+APPDIR="${APPDIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+export APPDIR
+
+# Aggiunge le librerie dell'AppDir al percorso di ricerca (se necessarie).
+export LD_LIBRARY_PATH="${APPDIR}/usr/lib:${APPDIR}/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+export PATH="${APPDIR}/usr/bin:${PATH}"
+
+# Se l'AppImage è stata estratta con --appimage-extract-and-run, APPDIR
+# punta già alla directory estratta; altrimenti si usa la posizione dello script.
+exec "${APPDIR}/usr/bin/ferrumterm" "$@"

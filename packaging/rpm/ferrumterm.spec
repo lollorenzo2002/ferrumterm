@@ -55,5 +55,5 @@ fi
 %{_mandir}/man1/ferrumterm.1.gz*
 
 %changelog
-* Thu Dec 03 2026 FerrumTerm DevOps <devops@ferrumterm.local> 1.0.0-1
+* Thu Dec 03 2026 FerrumTerm DevOps <devops@ferrumterm.local> 0.1.0-1
 - Initial RPM packaging

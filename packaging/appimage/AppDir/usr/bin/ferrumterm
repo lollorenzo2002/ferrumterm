@@ -1,0 +1,5 @@
+#!/bin/sh
+# Placeholder del binario FerrumTerm per l'AppDir AppImage.
+# In CI questo file viene sovrascritto con target/release/ferrumterm.
+echo "FerrumTerm binary placeholder - sostituire con target/release/ferrumterm in CI" >&2
+exit 0

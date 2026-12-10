@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Product.wxs — Sorgente WiX per l'installer MSI di FerrumTerm (per-user, HKCU). -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define UpgradeCode="7E1A4C2F-3B9D-4A2E-8C5D-6F1B0A9D8E7C" ?>
+
+  <Product Id="*"
+           Name="FerrumTerm"
+           Language="1033"
+           Version="0.1.0"
+           Manufacturer="FerrumTerm DevOps"
+           UpgradeCode="$(var.UpgradeCode)">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             InstallPrivileges="limited"
+             Comments="FerrumTerm installer"
+             Manufacturer="FerrumTerm DevOps"
+             Languages="1033"
+             SummaryCodepage="utf-8" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallExecuteSequence" />
+
+    <Media Id="1" Cabinet="product.cab" EmbedCab="yes" />
+
+    <!-- Directory: %LOCALAPPDATA%\FerrumTerm -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="FerrumTerm">
+          <Component Id="BinComponent" Guid="4F3D2A1C-8E9B-4C7D-A1F2-5B6E3D8C9A10">
+            <File Id="FerrumTermExe" Name="ferrumterm.exe" Source="target/release/ferrumterm.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+
+      <!-- Start Menu -->
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="StartMenuFolder" Name="FerrumTerm">
+          <Component Id="ShortcutComponent" Guid="8A7B6C5D-4E3F-2A1B-9C8D-7E6F5A4B3C2D">
+            <Shortcut Id="StartMenuShortcut"
+                      Name="FerrumTerm"
+                      Description="Fast, modern cross-platform terminal emulator in Rust"
+                      Target="[#FerrumTermExe]"
+                      WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="StartMenuFolder" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\FerrumTerm" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="MainFeature" Title="FerrumTerm" Level="1">
+      <ComponentRef Id="BinComponent" />
+      <ComponentRef Id="ShortcutComponent" />
+    </Feature>
+
+    <UI>
+      <UIRef Id="WixUI_Minimal" />
+    </UI>
+    <WixVariable Id="WixUIBannerBmp" Value="packaging/windows/msi/assets/banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="packaging/windows/msi/assets/dialog.bmp" />
+  </Product>
+</Wix>

@@ -1,0 +1,34 @@
+{
+  "app-id": "org.ferrumterm.FerrumTerm",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "24.08",
+  "sdk": "org.freedesktop.Sdk",
+  "command": "ferrumterm",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Fast, modern cross-platform terminal emulator in Rust.",
+  "finish-args": [
+    "--share=network",
+    "--device=dri",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--talk-name=org.freedesktop.portal.*",
+    "--talk-name=org.freedesktop.secrets"
+  ],
+  "modules": [
+    {
+      "name": "ferrumterm",
+      "buildsystem": "simple",
+      "build-commands": [
+        "cargo build --workspace --release --bin ferrumterm",
+        "install -D target/release/ferrumterm /app/bin/ferrumterm"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "."
+        }
+      ]
+    }
+  ]
+}

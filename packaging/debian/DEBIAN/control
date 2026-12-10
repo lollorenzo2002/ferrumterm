@@ -1,5 +1,5 @@
 Package: ferrumterm
-Version: 1.0.0
+Version: 0.1.0
 Section: x11
 Priority: optional
 Architecture: amd64
