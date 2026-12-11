@@ -4,7 +4,7 @@
 # La versione, se omessa, viene letta da ferrumterm/Cargo.toml.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
 APPDIR="${REPO_ROOT}/AppDir"
 APPDIR_SRC="${REPO_SOURCE_DIR:-${REPO_ROOT}/packaging/appimage/AppDir}"
 
