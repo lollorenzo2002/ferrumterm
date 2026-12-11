@@ -11,6 +11,7 @@ jobs:
   build-linux:
     name: Build Linux packages
     runs-on: ubuntu-latest
+    container: ubuntu:24.04
 
     outputs:
       version: ${{ steps.extract_version.outputs.version }}
@@ -18,16 +19,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
+      - name: Install system dependencies
+        run: |
+          set -euo pipefail
+          rm -f /etc/apt/sources.list.d/*microsoft*.list /etc/apt/sources.list.d/*packages-microsoft*.prod.list
+          sed -i 's/^\(deb.*packages\.microsoft\.com\)/#\1/' /etc/apt/sources.list 2>/dev/null || true
+          apt-get update && apt-get install -y dpkg-dev rpm pkg-config libssl-dev build-essential libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev libegl1-mesa-dev
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.88
+
       - name: Extract version from tag
         id: extract_version
         run: |
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Install system packaging tools
+      - name: Validate version format
         run: |
           set -euo pipefail
-          sudo apt-get update && sudo apt-get install -y dpkg-dev rpm pkg-config libssl-dev build-essential libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev libegl1-mesa-dev
+          version="${{ steps.extract_version.outputs.version }}"
+          if ! echo "$version" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid version format: $version"
+            exit 1
+          fi
 
       - name: Build release binary
         run: |
@@ -79,16 +96,31 @@ jobs:
   build-appimage:
     name: Build AppImage
     runs-on: ubuntu-latest
+    container: ubuntu:24.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.88
 
       - name: Extract version from tag
         id: extract_version
         run: |
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate version format
+        run: |
+          set -euo pipefail
+          version="${{ steps.extract_version.outputs.version }}"
+          if ! echo "$version" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid version format: $version"
+            exit 1
+          fi
 
       - name: Build release binary
         run: |
@@ -98,15 +130,19 @@ jobs:
       - name: Install linuxdeploy
         run: |
           set -euo pipefail
-          curl -LO https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -fsSL -o linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy-x86_64.AppImage" | sha256sum -c -
           chmod +x linuxdeploy-x86_64.AppImage
+          ln -sf linuxdeploy-x86_64.AppImage linuxdeploy
           echo "$PWD" >> $GITHUB_PATH
 
       - name: Install appimagetool
         run: |
           set -euo pipefail
-          curl -LO https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fsSL -o appimagetool-x86_64.AppImage https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool-x86_64.AppImage" | sha256sum -c -
           chmod +x appimagetool-x86_64.AppImage
+          ln -sf appimagetool-x86_64.AppImage appimagetool
           echo "$PWD" >> $GITHUB_PATH
 
       - name: Copy binary into AppDir
@@ -128,16 +164,31 @@ jobs:
   build-flatpak:
     name: Build Flatpak
     runs-on: ubuntu-latest
+    container: ubuntu:24.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.88
 
       - name: Extract version from tag
         id: extract_version
         run: |
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate version format
+        run: |
+          set -euo pipefail
+          version="${{ steps.extract_version.outputs.version }}"
+          if ! echo "$version" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid version format: $version"
+            exit 1
+          fi
 
       - name: Build release binary
         run: |
@@ -152,13 +203,13 @@ jobs:
       - name: Add Flathub remote
         run: |
           set -euo pipefail
-          flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
       - name: Install Flatpak runtime and SDK
         run: |
           set -euo pipefail
-          flatpak install --assumeyes flathub org.freedesktop.Platform//24.08
-          flatpak install --assumeyes flathub org.freedesktop.Sdk//24.08
+          flatpak install --user --assumeyes flathub org.freedesktop.Platform//24.08
+          flatpak install --user --assumeyes flathub org.freedesktop.Sdk//24.08
 
       - name: Build Flatpak bundle
         run: |
@@ -185,6 +236,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           echo "version=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_OUTPUT
 
+      - name: Validate version format
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "${{ steps.extract_version.outputs.version }}"
+          if ($version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Invalid version format: $version"
+          }
+
       - name: Build release binary
         shell: bash
         run: |
@@ -194,12 +253,11 @@ jobs:
       - name: Install WiX Toolset
         run: |
           $ErrorActionPreference = 'Stop'
-          if (Get-Command choco -ErrorAction SilentlyContinue) {
-            choco install wix -y
-          } else {
-            Invoke-WebRequest -Uri https://github.com/wixtoolset/wix3/releases/download/wix3142rtm/wix314.exe -OutFile wix-installer.exe
-            Start-Process -FilePath ./wix-installer.exe -ArgumentList '/quiet' -Wait
-          }
+          Invoke-WebRequest -Uri https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314.exe -OutFile wix-installer.exe
+          $expected = "6bf6d03d6923d9ef827ae1d943b90b42b8ebb1b0f68ef6d55f868fa34c738a29"
+          $actual = Get-FileHash wix-installer.exe -Algorithm SHA256 | Select-Object -ExpandProperty Hash
+          if ($actual -ne $expected) { throw "Checksum mismatch: expected $expected, got $actual" }
+          Start-Process -FilePath ./wix-installer.exe -ArgumentList '/quiet' -Wait
 
           # Aggiungi WiX al PATH per lo step successivo
           $wixPath = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
@@ -233,15 +291,19 @@ jobs:
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
+      - name: Validate version format
+        run: |
+          set -euo pipefail
+          version="${{ steps.extract_version.outputs.version }}"
+          if ! echo "$version" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid version format: $version"
+            exit 1
+          fi
+
       - name: Install Rust toolchain
         run: |
           set -euo pipefail
           pacman -Sy --noconfirm rust cargo
-
-      - name: Build release binary
-        run: |
-          set -euo pipefail
-          cargo build --workspace --release --bin ferrumterm
 
       - name: Install packaging tools
         run: |
@@ -250,13 +312,17 @@ jobs:
           pacman-key --populate archlinux
           pacman -Sy --noconfirm pacman-contrib base-devel git pkg-config openssl
 
+      - name: Build release binary
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ferrumterm
+
       - name: Generate Arch source tarball
         run: |
           set -euo pipefail
           mkdir -p arch-pkg
-          git archive --format=tar.gz --prefix=ferrumterm-${{ steps.extract_version.outputs.version }}/ \
-            HEAD -- . ':(exclude)target' ':(exclude)Cargo.lock' \
-            > arch-pkg/ferrumterm-${{ steps.extract_version.outputs.version }}.tar.gz
+          curl -fsSL -o arch-pkg/ferrumterm-${{ steps.extract_version.outputs.version }}.tar.gz \
+            "https://github.com/lollorenzo2002/ferrumterm/archive/v${{ steps.extract_version.outputs.version }}.tar.gz"
 
       - name: Inject SHA256 into PKGBUILD
         run: |
@@ -292,6 +358,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           echo "version=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_OUTPUT
+
+      - name: Validate version format
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "${{ steps.extract_version.outputs.version }}"
+          if ($version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Invalid version format: $version"
+          }
 
       - name: Build release binary
         shell: bash
@@ -337,6 +411,15 @@ jobs:
         run: |
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate version format
+        run: |
+          set -euo pipefail
+          version="${{ steps.extract_version.outputs.version }}"
+          if ! echo "$version" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid version format: $version"
+            exit 1
+          fi
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
