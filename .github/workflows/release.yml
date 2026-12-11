@@ -23,12 +23,10 @@ jobs:
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - uses: ./.github/workflows/release-build.yml
-        with:
-          os: ubuntu-latest
-          toolchain: 1.88
-          version: ${{ steps.extract_version.outputs.version }}
-          run-cargo-audit: false
+      - name: Build release binary
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ferrumterm
 
       - name: Install system packaging tools
         run: |
@@ -101,13 +99,10 @@ jobs:
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - uses: ./.github/workflows/release-build.yml
-        with:
-          os: ubuntu-latest
-          toolchain: 1.88
-          version: ${{ steps.extract_version.outputs.version }}
-          run-cargo-audit: false
-          build-bin: ferrumterm
+      - name: Build release binary
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ferrumterm
 
       - name: Install linuxdeploy
         run: |
@@ -153,13 +148,10 @@ jobs:
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - uses: ./.github/workflows/release-build.yml
-        with:
-          os: ubuntu-latest
-          toolchain: 1.88
-          version: ${{ steps.extract_version.outputs.version }}
-          run-cargo-audit: false
-          build-bin: ferrumterm
+      - name: Build release binary
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ferrumterm
 
       - name: Install Flatpak build tools
         run: |
@@ -202,13 +194,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           echo "version=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_OUTPUT
 
-      - uses: ./.github/workflows/release-build.yml
-        with:
-          os: windows-latest
-          toolchain: 1.88
-          version: ${{ steps.extract_version.outputs.version }}
-          run-cargo-audit: false
-          build-bin: ferrumterm
+      - name: Build release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ferrumterm
 
       - name: Install WiX Toolset
         run: |
@@ -252,13 +242,15 @@ jobs:
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - uses: ./.github/workflows/release-build.yml
-        with:
-          os: ubuntu-latest
-          toolchain: 1.88
-          version: ${{ steps.extract_version.outputs.version }}
-          run-cargo-audit: false
-          build-bin: ferrumterm
+      - name: Install Rust toolchain
+        run: |
+          set -euo pipefail
+          pacman -Sy --noconfirm rust cargo
+
+      - name: Build release binary
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ferrumterm
 
       - name: Install packaging tools
         run: |
@@ -266,11 +258,6 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm pacman-contrib base-devel git
-
-      - name: Install Rust toolchain
-        run: |
-          set -euo pipefail
-          pacman -Sy --noconfirm rust cargo
 
       - name: Generate Arch source tarball
         run: |
@@ -314,12 +301,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           echo "version=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_OUTPUT
 
-      - uses: ./.github/workflows/release-build.yml
-        with:
-          os: windows-latest
-          toolchain: 1.88
-          version: ${{ steps.extract_version.outputs.version }}
-          run-cargo-audit: false
+      - name: Build release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --workspace --release --bin ferrumterm
 
       - name: Create Windows zip package
         run: |
