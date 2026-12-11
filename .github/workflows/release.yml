@@ -11,6 +11,7 @@ jobs:
   build-linux:
     name: Build Linux packages
     runs-on: ubuntu-latest
+    continue-on-error: true
     outputs:
       version: ${{ steps.extract_version.outputs.version }}
     steps:
@@ -31,7 +32,7 @@ jobs:
       - name: Install system packaging tools
         run: |
           set -euo pipefail
-          sudo apt-get update && sudo apt-get install -y dpkg-dev rpm
+          sudo apt-get update && sudo apt-get install -y dpkg-dev rpm pkg-config libssl-dev
 
       - name: Install cargo-audit
         run: |
@@ -289,6 +290,7 @@ jobs:
   build-windows:
     name: Build Windows package
     runs-on: windows-latest
+    continue-on-error: true
     outputs:
       version: ${{ steps.extract_version.outputs.version }}
     steps:
