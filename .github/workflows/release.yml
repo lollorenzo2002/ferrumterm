@@ -340,6 +340,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
       - name: Extract version from tag
         id: extract_version
         run: |
