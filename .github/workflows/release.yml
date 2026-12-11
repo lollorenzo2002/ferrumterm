@@ -248,7 +248,7 @@ jobs:
           set -euo pipefail
           pacman-key --init
           pacman-key --populate archlinux
-          pacman -Sy --noconfirm pacman-contrib base-devel git
+          pacman -Sy --noconfirm pacman-contrib base-devel git pkg-config openssl
 
       - name: Generate Arch source tarball
         run: |
