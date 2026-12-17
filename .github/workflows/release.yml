@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Run clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dpkg-dev \
+            appimagetool \
+            desktop-file-utils \
+            libfuse2
+
+      - name: Create .deb package
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          PKGDIR=ferrumterm-${VERSION}
+          mkdir -p ${PKGDIR}/usr/bin
+          mkdir -p ${PKGDIR}/usr/share/applications
+          mkdir -p ${PKGDIR}/usr/share/icons/hicolor/256x256/apps
+
+          cp target/release/ferrumterm ${PKGDIR}/usr/bin/
+
+          cat > ${PKGDIR}/usr/share/applications/ferrumterm.desktop <<EOF
+          [Desktop Entry]
+          Name=FerrumTerm
+          Comment=Fast, modern terminal emulator
+          Exec=ferrumterm --gui
+          Icon=ferrumterm
+          Terminal=false
+          Type=Application
+          Categories=System;TerminalEmulator;
+          EOF
+
+          dpkg-deb --build ${PKGDIR} ferrumterm_${VERSION}_amd64.deb
+
+      - name: Create AppImage
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          APPDIR=FerrumTerm.AppDir
+          mkdir -p ${APPDIR}/usr/bin
+          mkdir -p ${APPDIR}/usr/share/applications
+          mkdir -p ${APPDIR}/usr/share/icons/hicolor/256x256/apps
+
+          cp target/release/ferrumterm ${APPDIR}/usr/bin/
+
+          cat > ${APPDIR}/usr/share/applications/ferrumterm.desktop <<EOF
+          [Desktop Entry]
+          Name=FerrumTerm
+          Comment=Fast, modern terminal emulator
+          Exec=ferrumterm --gui
+          Icon=ferrumterm
+          Terminal=false
+          Type=Application
+          Categories=System;TerminalEmulator;
+          EOF
+
+          echo '#!/bin/sh
+          exec "$(dirname "$0")/usr/bin/ferrumterm" --gui "$@"' > ${APPDIR}/AppRun
+          chmod +x ${APPDIR}/AppRun
+
+          wget -c "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage" -O appimagetool
+          chmod +x appimagetool
+          ./appimagetool --comp xz ${APPDIR} FerrumTerm-${VERSION}-x86_64.AppImage
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            ferrumterm_*_amd64.deb
+            FerrumTerm-*-x86_64.AppImage
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -83,6 +83,11 @@ pub struct Grid {
     pub cursor_col: usize,
     pub cursor_visible: bool,
     pub attrs: Attrs,
+    /// Dirty cell tracking for incremental rendering.
+    /// Each entry is (row_start, row_end, col_start, col_end) inclusive.
+    dirty_regions: Vec<(usize, usize, usize, usize)>,
+    /// Whether the entire grid is dirty.
+    fully_dirty: bool,
 }
 
 impl Grid {
@@ -98,6 +103,8 @@ impl Grid {
             cursor_col: 0,
             cursor_visible: true,
             attrs: Attrs::default(),
+            dirty_regions: Vec::new(),
+            fully_dirty: true,
         }
     }
 
@@ -116,10 +123,49 @@ impl Grid {
     pub fn set_cell(&mut self, row: usize, col: usize, cell: Cell) -> Result<()> {
         if row < self.rows && col < self.cols {
             self.visible[row][col] = cell;
+            self.mark_dirty(row, row, col, col);
             Ok(())
         } else {
             Err(anyhow::anyhow!("cell out of bounds: {},{}", row, col))
         }
+    }
+
+    /// Mark a rectangular region as dirty (needs re-rendering).
+    pub fn mark_dirty(
+        &mut self,
+        row_start: usize,
+        row_end: usize,
+        col_start: usize,
+        col_end: usize,
+    ) {
+        if row_start >= self.rows || col_start >= self.cols {
+            return;
+        }
+        let row_end = row_end.min(self.rows - 1);
+        let col_end = col_end.min(self.cols - 1);
+        self.dirty_regions
+            .push((row_start, row_end, col_start, col_end));
+    }
+
+    /// Mark the entire grid as dirty.
+    pub fn mark_fully_dirty(&mut self) {
+        self.fully_dirty = true;
+        self.dirty_regions.clear();
+    }
+
+    /// Return dirty regions and clear the dirty state.
+    pub fn take_dirty_regions(&mut self) -> Vec<(usize, usize, usize, usize)> {
+        if self.fully_dirty {
+            self.fully_dirty = false;
+            self.dirty_regions.clear();
+            return vec![(0, self.rows - 1, 0, self.cols - 1)];
+        }
+        std::mem::take(&mut self.dirty_regions)
+    }
+
+    /// Check if there are any dirty regions.
+    pub fn is_dirty(&self) -> bool {
+        self.fully_dirty || !self.dirty_regions.is_empty()
     }
 
     pub fn scrollback_len(&self) -> usize {
@@ -147,11 +193,16 @@ impl Grid {
             let row: Vec<Cell> = vec![Cell::new(' '); self.cols];
             self.visible.push(row);
             self.cursor_row = self.rows - 1;
+            self.mark_fully_dirty();
+        } else {
+            self.mark_dirty(self.cursor_row, self.cursor_row, 0, self.cols - 1);
         }
     }
 
     fn carriage_return(&mut self) {
         self.cursor_col = 0;
+        // Cursor move doesn't change cell content, but cursor position changed
+        self.mark_dirty(self.cursor_row, self.cursor_row, 0, self.cols - 1);
     }
 
     fn erase_display(&mut self, mode: u8) {
@@ -168,6 +219,12 @@ impl Grid {
                         *cell = Cell::new(' ');
                     }
                 }
+                self.mark_dirty(
+                    self.cursor_row,
+                    self.rows - 1,
+                    0,
+                    self.cols.saturating_sub(1),
+                );
             }
             1 => {
                 // From beginning to cursor
@@ -181,6 +238,7 @@ impl Grid {
                         *cell = Cell::new(' ');
                     }
                 }
+                self.mark_dirty(0, self.cursor_row, 0, self.cols.saturating_sub(1));
             }
             2 => {
                 // Whole screen
@@ -189,31 +247,40 @@ impl Grid {
                         *cell = Cell::new(' ');
                     }
                 }
+                self.mark_fully_dirty();
             }
             _ => {}
         }
     }
 
     fn erase_line(&mut self, mode: u8) {
-        let row = &mut self.visible[self.cursor_row];
+        let row = self.cursor_row;
         match mode {
             0 => {
                 // From cursor to end of line
-                for cell in row.iter_mut().skip(self.cursor_col) {
+                for cell in self.visible[row].iter_mut().skip(self.cursor_col) {
                     *cell = Cell::new(' ');
                 }
+                self.mark_dirty(row, row, self.cursor_col, self.cols.saturating_sub(1));
             }
             1 => {
                 // From beginning to cursor
-                for cell in row.iter_mut().take(self.cursor_col + 1) {
+                for cell in self.visible[row].iter_mut().take(self.cursor_col + 1) {
                     *cell = Cell::new(' ');
                 }
+                self.mark_dirty(
+                    row,
+                    row,
+                    0,
+                    self.cursor_col.min(self.cols.saturating_sub(1)),
+                );
             }
             2 => {
                 // Whole line
-                for cell in row.iter_mut() {
+                for cell in self.visible[row].iter_mut() {
                     *cell = Cell::new(' ');
                 }
+                self.mark_dirty(row, row, 0, self.cols.saturating_sub(1));
             }
             _ => {}
         }
@@ -292,6 +359,7 @@ impl Terminal {
         self.grid.rows = rows;
         self.grid.cols = cols;
         self.grid.clamp_cursor();
+        self.grid.mark_fully_dirty();
         self.dirty.store(true, Ordering::SeqCst);
     }
 }
@@ -326,6 +394,13 @@ impl Perform for Grid {
             self.cursor_col += 1;
             self.visible[self.cursor_row][self.cursor_col] = Cell::new(' ');
             self.cursor_col += 1;
+            let end_col = self.cursor_col.min(self.cols - 1);
+            self.mark_dirty(
+                self.cursor_row,
+                self.cursor_row,
+                self.cursor_col.saturating_sub(2),
+                end_col,
+            );
         } else {
             self.visible[self.cursor_row][self.cursor_col] = Cell {
                 ch: c,
@@ -338,7 +413,9 @@ impl Perform for Grid {
                 dim: self.attrs.dim,
                 italic: self.attrs.italic,
             };
+            let col = self.cursor_col;
             self.cursor_col += 1;
+            self.mark_dirty(self.cursor_row, self.cursor_row, col, col);
         }
 
         if self.cursor_col >= self.cols {
@@ -349,6 +426,9 @@ impl Perform for Grid {
                 let row: Vec<Cell> = vec![Cell::new(' '); self.cols];
                 self.visible.push(row);
                 self.cursor_row = self.rows - 1;
+                self.mark_fully_dirty();
+            } else {
+                self.mark_dirty(self.cursor_row, self.cursor_row, 0, self.cols - 1);
             }
         }
     }

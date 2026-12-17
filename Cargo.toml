@@ -61,6 +61,9 @@ zeroize = "1"
 # Productivity (Step 5.x)
 fuzzy-matcher = "0.3"
 
+# Performance / polish (Step 6.x)
+reqwest = { version = "0.12", features = ["json", "blocking"] }
+
 [features]
 serial = ["dep:serialport"]
 

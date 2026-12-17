@@ -1,19 +1,11 @@
 //! FerrumTerm entry point.
 //!
-//! Phase 1-2: PTY + terminal emulation core + UI shell.
-
-mod cli;
-mod connection;
-mod error;
-mod productivity;
-mod pty;
-mod security;
-mod terminal;
-mod ui;
+//! Phase 1-6: Full terminal emulator with PTY, UI, connections, security,
+//! productivity, updater, and packaging support.
 
 use anyhow::Result;
 use clap::Parser;
-use pty::new_pty_session;
+use ferrumterm::new_pty_session;
 use tracing::info;
 
 #[derive(Parser, Debug)]
@@ -39,7 +31,7 @@ fn main() -> Result<()> {
 
     if cli.gui {
         info!("Starting GUI");
-        ui::run()?;
+        ferrumterm::run()?;
         return Ok(());
     }
 
@@ -49,7 +41,10 @@ fn main() -> Result<()> {
         info!("Spawned shell {} on PTY", shell);
         println!("PTY spawned for shell: {}", shell);
     } else {
-        println!("FerrumTerm 0.1.0 — terminal emulator (early development)");
+        println!(
+            "FerrumTerm {} — terminal emulator (early development)",
+            ferrumterm::CURRENT_VERSION
+        );
         println!("Use --shell /bin/bash to spawn a shell in a PTY.");
         println!("Use --gui to run the graphical application.");
     }
