@@ -1,8 +1,16 @@
+//! FerrumTerm entry point.
+//!
+//! Phase 1: PTY + terminal emulation core spike (Linux-first).
+
 mod cli;
 mod error;
+mod pty;
+mod terminal;
+mod ui;
 
 use anyhow::Result;
 use clap::Parser;
+use pty::new_pty_session;
 use tracing::info;
 
 #[derive(Parser, Debug)]
@@ -11,12 +19,37 @@ struct Cli {
     /// Enable verbose logging
     #[arg(short, long, global = true)]
     verbose: bool,
+
+    /// Shell to spawn (e.g. /bin/bash)
+    #[arg(short, long)]
+    shell: Option<String>,
+
+    /// Run the GUI application
+    #[arg(long)]
+    gui: bool,
 }
 
 fn main() -> Result<()> {
-    let _cli = Cli::parse();
+    let cli = Cli::parse();
     tracing_subscriber::fmt::init();
     info!("FerrumTerm starting");
-    println!("FerrumTerm 0.1.0 — terminal emulator (early development)");
+
+    if cli.gui {
+        info!("Starting GUI");
+        ui::run_with_shell(cli.shell)?;
+        return Ok(());
+    }
+
+    if let Some(shell) = cli.shell {
+        let mut pty = new_pty_session();
+        pty.spawn(&shell, None, &[])?;
+        info!("Spawned shell {} on PTY", shell);
+        println!("PTY spawned for shell: {}", shell);
+    } else {
+        println!("FerrumTerm 0.1.0 — terminal emulator (early development)");
+        println!("Use --shell /bin/bash to spawn a shell in a PTY.");
+        println!("Use --gui to run the graphical application.");
+    }
+
     Ok(())
 }

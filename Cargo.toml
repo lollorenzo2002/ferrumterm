@@ -26,7 +26,19 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "1"
 anyhow = "1"
 
-# Config / data crates (serde, serde_json, toml) added in Phase 1 with profiles.toml
+# UI (Step 1.3)
+iced = { version = "0.13", features = ["tokio"] }
+
+# Terminal emulation (Step 1.2)
+vte = "0.15"
+unicode-width = "0.1"
+
+# libc for raw PTY syscalls (Step 1.1)
+libc = "0.2"
+
+# Config / data crates (serde, toml, serde_json) added when profiles.toml is implemented (Phase 1 Step 1.5)
+# Notifications (notify-rust) added in Phase 2 Step 2.6
+# External pty crate not needed — raw libc calls used instead (shadowed by our src/pty module)
 
 [dev-dependencies]
 
