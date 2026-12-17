@@ -1,0 +1,44 @@
+# Rust
+target/
+/target/
+**/*.rs.bak
+
+# Compiled artifacts
+*.pem
+# NOTE: Cargo.lock is committed for reproducible application builds
+
+*.key
+*.ppk
+*.id_rsa
+*.id_ed25519
+*.env
+.env
+.env.local
+.env.*.local
+
+# Data / portable mode
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Build / release output
+release/
+dist/
+*.deb
+*.msi
+*.msix
+*.appimage
+*.dmg
+
+# Logs
+*.log
+logs/

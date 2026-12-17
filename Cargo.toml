@@ -1,0 +1,33 @@
+[package]
+name = "ferrumterm"
+version = "0.1.0"
+edition = "2021"
+description = "A fast, modern, cross-platform terminal emulator in Rust"
+authors = ["lollorenzo2002"]
+license = "MIT"
+repository = "https://github.com/lollorenzo2002/ferrumterm"
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
+
+[dependencies]
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Logging / error handling
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "1"
+anyhow = "1"
+
+# Config / data crates (serde, serde_json, toml) added in Phase 1 with profiles.toml
+
+[dev-dependencies]
+
+[workspace]
