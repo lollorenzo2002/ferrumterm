@@ -58,6 +58,9 @@ aes-gcm = "0.10"
 rand = "0.8"
 zeroize = "1"
 
+# Productivity (Step 5.x)
+fuzzy-matcher = "0.3"
+
 [features]
 serial = ["dep:serialport"]
 

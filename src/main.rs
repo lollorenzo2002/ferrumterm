@@ -5,6 +5,7 @@
 mod cli;
 mod connection;
 mod error;
+mod productivity;
 mod pty;
 mod security;
 mod terminal;
