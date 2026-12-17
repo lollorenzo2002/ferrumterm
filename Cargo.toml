@@ -52,6 +52,12 @@ libc = "0.2"
 russh = { version = "0.66", features = ["ring"] }
 serialport = { version = "4", optional = true }
 
+# Security (Step 4.x)
+keyring = "1"
+aes-gcm = "0.10"
+rand = "0.8"
+zeroize = "1"
+
 [features]
 serial = ["dep:serialport"]
 

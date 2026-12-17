@@ -6,6 +6,7 @@ mod cli;
 mod connection;
 mod error;
 mod pty;
+mod security;
 mod terminal;
 mod ui;
 
