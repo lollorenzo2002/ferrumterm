@@ -3,6 +3,7 @@
 //! Phase 1-2: PTY + terminal emulation core + UI shell.
 
 mod cli;
+mod connection;
 mod error;
 mod pty;
 mod terminal;

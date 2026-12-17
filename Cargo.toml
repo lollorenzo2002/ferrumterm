@@ -32,6 +32,9 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 directories = "5"
 
+# Async runtime (used by russh SSH client)
+tokio = { version = "1", features = ["full"] }
+
 # UI (Step 1.3)
 iced = { version = "0.13", features = ["tokio"] }
 
@@ -44,6 +47,13 @@ unicode-width = "0.1"
 
 # libc for raw PTY syscalls (Step 1.1)
 libc = "0.2"
+
+# Connection managers (Step 3.x)
+russh = { version = "0.66", features = ["ring"] }
+serialport = { version = "4", optional = true }
+
+[features]
+serial = ["dep:serialport"]
 
 [dev-dependencies]
 
