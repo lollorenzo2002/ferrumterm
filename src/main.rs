@@ -1,6 +1,6 @@
 //! FerrumTerm entry point.
 //!
-//! Phase 1: PTY + terminal emulation core spike (Linux-first).
+//! Phase 1-2: PTY + terminal emulation core + UI shell.
 
 mod cli;
 mod error;
@@ -36,7 +36,7 @@ fn main() -> Result<()> {
 
     if cli.gui {
         info!("Starting GUI");
-        ui::run_with_shell(cli.shell)?;
+        ui::run()?;
         return Ok(());
     }
 
