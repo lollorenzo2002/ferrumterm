@@ -6,8 +6,10 @@
 #![allow(dead_code)]
 
 use anyhow::Result;
+#[cfg(target_os = "linux")]
 use std::fs::File;
 use std::os::raw::c_int;
+#[cfg(target_os = "linux")]
 use std::os::unix::process::ExitStatusExt;
 use std::process::ExitStatus;
 

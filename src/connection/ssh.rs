@@ -8,6 +8,7 @@
 use crate::connection::error::ConnectionError;
 use crate::pty::{PtySession, RawFd};
 use anyhow::{Context, Result};
+#[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
