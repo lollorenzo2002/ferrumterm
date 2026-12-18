@@ -69,16 +69,7 @@ jobs:
           EOF
 
           mkdir -p ${PKGDIR}/DEBIAN
-          cat > ${PKGDIR}/DEBIAN/control <<EOF
-          Package: ferrumterm
-          Version: ${VERSION}
-          Section: base
-          Priority: optional
-          Architecture: amd64
-          Maintainer: lollorenzo2002 <lollorenzo2002@example.com>
-          Description: Fast, modern terminal emulator
-          FerrumTerm is a fast, modern, cross-platform terminal emulator written in Rust.
-          EOF
+          printf 'Package: ferrumterm\nVersion: %s\nSection: base\nPriority: optional\nArchitecture: amd64\nMaintainer: lollorenzo2002\nDescription: Fast, modern terminal emulator\n FerrumTerm is a fast, modern, cross-platform terminal emulator written in Rust.\n' "${VERSION}" > ${PKGDIR}/DEBIAN/control
 
           dpkg-deb --build ${PKGDIR} ferrumterm_${VERSION}_amd64.deb
 
