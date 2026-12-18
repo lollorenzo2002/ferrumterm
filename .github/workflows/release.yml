@@ -30,7 +30,7 @@ jobs:
           cache-on-failure: true
 
       - name: Check formatting
-        run: cargo fmt --check --locked
+        run: cargo fmt --check
 
       - name: Run clippy
         run: cargo clippy --all-targets --locked -- -D warnings
@@ -38,7 +38,7 @@ jobs:
       - name: Run tests
         run: cargo test --locked
 
-  build-linux-deb-appimage:
+  build-linux:
     needs: check
     runs-on: ubuntu-latest
     steps:
@@ -52,7 +52,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: check-linux
+          shared-key: release-linux
           cache-on-failure: true
 
       - name: Install packaging tools
@@ -61,7 +61,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             dpkg-dev \
             desktop-file-utils \
-            libfuse2
+            libfuse2 \
+            rpm
+
+      - name: Install cargo-generate-rpm
+        uses: taiki-e/install-action@cargo-generate-rpm
 
       - name: Build release
         run: cargo build --release --locked
@@ -70,17 +74,21 @@ jobs:
         id: icon
         run: |
           ICON_PATH=""
+          ICON_EXT=""
           for candidate in assets/ferrumterm.png assets/icon.png assets/ferrumterm.svg assets/icon.svg assets/ferrumterm.ico assets/icon.ico; do
             if [ -f "$candidate" ]; then
               ICON_PATH="$candidate"
+              ICON_EXT=".${candidate##*.}"
               break
             fi
           done
           if [ -z "$ICON_PATH" ]; then
             echo "icon_path=" >> "$GITHUB_OUTPUT"
+            echo "icon_ext=" >> "$GITHUB_OUTPUT"
             echo "warning: no icon asset found; skipping icon copy"
           else
             echo "icon_path=$ICON_PATH" >> "$GITHUB_OUTPUT"
+            echo "icon_ext=$ICON_EXT" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Create .deb package
@@ -106,8 +114,9 @@ jobs:
           EOF
 
           ICON_PATH="${{ steps.icon.outputs.icon_path }}"
+          ICON_EXT="${{ steps.icon.outputs.icon_ext }}"
           if [ -n "$ICON_PATH" ]; then
-            cp "$ICON_PATH" ${PKGDIR}/usr/share/icons/hicolor/256x256/apps/ferrumterm.png
+            cp "$ICON_PATH" ${PKGDIR}/usr/share/icons/hicolor/256x256/apps/ferrumterm${ICON_EXT}
           fi
 
           mkdir -p ${PKGDIR}/DEBIAN
@@ -138,9 +147,10 @@ jobs:
           EOF
 
           ICON_PATH="${{ steps.icon.outputs.icon_path }}"
+          ICON_EXT="${{ steps.icon.outputs.icon_ext }}"
           if [ -n "$ICON_PATH" ]; then
-            cp "$ICON_PATH" ${APPDIR}/usr/share/icons/hicolor/256x256/apps/ferrumterm.png
-            cp "$ICON_PATH" ${APPDIR}/ferrumterm.png
+            cp "$ICON_PATH" ${APPDIR}/usr/share/icons/hicolor/256x256/apps/ferrumterm${ICON_EXT}
+            cp "$ICON_PATH" ${APPDIR}/ferrumterm${ICON_EXT}
           fi
 
           echo '#!/bin/sh
@@ -150,6 +160,9 @@ jobs:
           wget -c "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage" -O appimagetool
           chmod +x appimagetool
           ./appimagetool --comp xz ${APPDIR} FerrumTerm-${VERSION}-x86_64.AppImage
+
+      - name: Generate RPM package
+        run: cargo generate-rpm
 
       - name: Upload .deb artifact
         uses: actions/upload-artifact@v4
@@ -164,35 +177,6 @@ jobs:
           name: ferrumterm-appimage
           path: FerrumTerm-*-x86_64.AppImage
           if-no-files-found: error
-
-  build-linux-rpm:
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: check-linux
-          cache-on-failure: true
-
-      - name: Install RPM packaging tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends rpm
-          cargo install cargo-generate-rpm
-
-      - name: Build release
-        run: cargo build --release --locked
-
-      - name: Generate RPM package
-        run: cargo generate-rpm
 
       - name: Upload RPM artifact
         uses: actions/upload-artifact@v4
@@ -217,7 +201,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: check-linux
+          shared-key: arch-linux
           cache-on-failure: true
 
       - name: Update package databases
@@ -263,7 +247,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: check-windows
+          shared-key: release-windows
           cache-on-failure: true
 
       - name: Build release
@@ -284,11 +268,9 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [build-linux-deb-appimage, build-linux-rpm, build-arch, build-windows]
+    needs: [build-linux, build-arch, build-windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:

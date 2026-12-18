@@ -29,7 +29,7 @@ jobs:
           cache-on-failure: true
 
       - name: Check formatting
-        run: cargo fmt --check --locked
+        run: cargo fmt --check
 
       - name: Run clippy
         run: cargo clippy --all-targets --locked -- -D warnings
@@ -48,7 +48,6 @@ jobs:
         with:
           toolchain: stable
           target: x86_64-pc-windows-msvc
-          components: rustfmt, clippy
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
