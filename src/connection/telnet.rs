@@ -109,14 +109,13 @@ impl PtySession for TelnetConnection {
     }
 
     fn exit_status(&mut self) -> Result<Option<std::process::ExitStatus>> {
-        let guard = self.exit_status.lock().unwrap();
         #[cfg(unix)]
         {
+            let guard = self.exit_status.lock().unwrap();
             Ok(guard.map(std::process::ExitStatus::from_raw))
         }
         #[cfg(not(unix))]
         {
-            let _ = guard;
             Ok(None)
         }
     }
