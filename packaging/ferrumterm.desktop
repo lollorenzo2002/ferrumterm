@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=FerrumTerm
+Comment=Fast, modern terminal emulator
+Exec=ferrumterm --gui
+Icon=ferrumterm
+Terminal=false
+Type=Application
+Categories=System;TerminalEmulator;

@@ -1,0 +1,30 @@
+# Maintainer: lollorenzo2002
+pkgname=ferrumterm
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="A fast, modern, cross-platform terminal emulator written in Rust"
+arch=('x86_64')
+url="https://github.com/lollorenzo2002/ferrumterm"
+license=('MIT')
+depends=()
+makedepends=('rust' 'cargo')
+source=("ferrumterm-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "ferrumterm-${pkgver}"
+  cargo build --release --locked --offline
+}
+
+package() {
+  cd "ferrumterm-${pkgver}"
+
+  install -Dm755 target/release/ferrumterm "${pkgdir}/usr/bin/ferrumterm"
+
+  install -Dm644 -t "${pkgdir}/usr/share/applications" packaging/ferrumterm.desktop
+
+  if [ -f assets/ferrumterm.png ]; then
+    install -Dm644 assets/ferrumterm.png \
+      "${pkgdir}/usr/share/icons/hicolor/256x256/apps/ferrumterm.png"
+  fi
+}

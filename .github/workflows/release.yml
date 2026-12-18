@@ -5,11 +5,41 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build-and-release:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check-linux
+          cache-on-failure: true
+
+      - name: Check formatting
+        run: cargo fmt --check --locked
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --locked
+
+  build-linux-deb-appimage:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,25 +49,11 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Cache cargo registry
-        uses: actions/cache@v4
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Build release
-        run: cargo build --release --locked
-
-      - name: Run tests
-        run: cargo test --locked
-
-      - name: Run clippy
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Check formatting
-        run: cargo fmt --check
+          shared-key: check-linux
+          cache-on-failure: true
 
       - name: Install packaging tools
         run: |
@@ -47,10 +63,31 @@ jobs:
             desktop-file-utils \
             libfuse2
 
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Detect and copy icon
+        id: icon
+        run: |
+          ICON_PATH=""
+          for candidate in assets/ferrumterm.png assets/icon.png assets/ferrumterm.svg assets/icon.svg assets/ferrumterm.ico assets/icon.ico; do
+            if [ -f "$candidate" ]; then
+              ICON_PATH="$candidate"
+              break
+            fi
+          done
+          if [ -z "$ICON_PATH" ]; then
+            echo "icon_path=" >> "$GITHUB_OUTPUT"
+            echo "warning: no icon asset found; skipping icon copy"
+          else
+            echo "icon_path=$ICON_PATH" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create .deb package
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           PKGDIR=ferrumterm-${VERSION}
+          rm -rf "$PKGDIR" ferrumterm_${VERSION}_amd64.deb
           mkdir -p ${PKGDIR}/usr/bin
           mkdir -p ${PKGDIR}/usr/share/applications
           mkdir -p ${PKGDIR}/usr/share/icons/hicolor/256x256/apps
@@ -68,8 +105,13 @@ jobs:
           Categories=System;TerminalEmulator;
           EOF
 
+          ICON_PATH="${{ steps.icon.outputs.icon_path }}"
+          if [ -n "$ICON_PATH" ]; then
+            cp "$ICON_PATH" ${PKGDIR}/usr/share/icons/hicolor/256x256/apps/ferrumterm.png
+          fi
+
           mkdir -p ${PKGDIR}/DEBIAN
-          printf 'Package: ferrumterm\nVersion: %s\nSection: base\nPriority: optional\nArchitecture: amd64\nMaintainer: lollorenzo2002\nDescription: Fast, modern terminal emulator\n FerrumTerm is a fast, modern, cross-platform terminal emulator written in Rust.\n' "${VERSION}" > ${PKGDIR}/DEBIAN/control
+          printf 'Package: ferrumterm\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: lollorenzo2002\nDescription: Fast, modern terminal emulator\n FerrumTerm is a fast, modern, cross-platform terminal emulator written in Rust.\n' "${VERSION}" > ${PKGDIR}/DEBIAN/control
 
           dpkg-deb --build ${PKGDIR} ferrumterm_${VERSION}_amd64.deb
 
@@ -77,6 +119,7 @@ jobs:
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           APPDIR=FerrumTerm.AppDir
+          rm -rf "$APPDIR" FerrumTerm-${VERSION}-x86_64.AppImage
           mkdir -p ${APPDIR}/usr/bin
           mkdir -p ${APPDIR}/usr/share/applications
           mkdir -p ${APPDIR}/usr/share/icons/hicolor/256x256/apps
@@ -94,6 +137,12 @@ jobs:
           Categories=System;TerminalEmulator;
           EOF
 
+          ICON_PATH="${{ steps.icon.outputs.icon_path }}"
+          if [ -n "$ICON_PATH" ]; then
+            cp "$ICON_PATH" ${APPDIR}/usr/share/icons/hicolor/256x256/apps/ferrumterm.png
+            cp "$ICON_PATH" ${APPDIR}/ferrumterm.png
+          fi
+
           echo '#!/bin/sh
           exec "$(dirname "$0")/usr/bin/ferrumterm" --gui "$@"' > ${APPDIR}/AppRun
           chmod +x ${APPDIR}/AppRun
@@ -102,13 +151,161 @@ jobs:
           chmod +x appimagetool
           ./appimagetool --comp xz ${APPDIR} FerrumTerm-${VERSION}-x86_64.AppImage
 
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrumterm-deb
+          path: ferrumterm_*_amd64.deb
+          if-no-files-found: error
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrumterm-appimage
+          path: FerrumTerm-*-x86_64.AppImage
+          if-no-files-found: error
+
+  build-linux-rpm:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check-linux
+          cache-on-failure: true
+
+      - name: Install RPM packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+          cargo install cargo-generate-rpm
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Generate RPM package
+        run: cargo generate-rpm
+
+      - name: Upload RPM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrumterm-rpm
+          path: target/generate-rpm/*.rpm
+          if-no-files-found: error
+
+  build-arch:
+    needs: check
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check-linux
+          cache-on-failure: true
+
+      - name: Update package databases
+        run: pacman -Syu --noconfirm
+
+      - name: Create builder user and set permissions
+        run: |
+          useradd -m -G wheel builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chown -R builder:builder "$GITHUB_WORKSPACE" /home/builder
+
+      - name: Build Arch package
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          cd packaging
+          # Create source tarball from the repository root (excluding build artifacts and PKGBUILD itself)
+          tar czf "ferrumterm-${VERSION}.tar.gz" -C .. \
+            --exclude=.git --exclude=target --exclude=packaging/PKGBUILD \
+            --exclude='*.deb' --exclude='*.AppImage' --exclude='*.rpm' \
+            --exclude='*.zip' --exclude=dist --exclude='*.log' \
+            .
+          sudo -u builder makepkg -sf --noconfirm --skipinteg
+
+      - name: Upload Arch package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrumterm-arch
+          path: packaging/*.pkg.tar.*
+          if-no-files-found: error
+
+  build-windows:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          target: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check-windows
+          cache-on-failure: true
+
+      - name: Build release
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+
+      - name: Create Windows ZIP
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $zipName = "FerrumTerm-${version}-windows-x86_64.zip"
+          Compress-Archive -Path "target/x86_64-pc-windows-msvc/release/ferrumterm.exe" -DestinationPath "$zipName"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrumterm-windows
+          path: FerrumTerm-*-windows-x86_64.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [build-linux-deb-appimage, build-linux-rpm, build-arch, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: dist
+
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           files: |
-            ferrumterm_*_amd64.deb
-            FerrumTerm-*-x86_64.AppImage
+            dist/ferrumterm_*_amd64.deb
+            dist/FerrumTerm-*-x86_64.AppImage
+            dist/*.rpm
+            dist/*.pkg.tar.*
+            dist/FerrumTerm-*-windows-x86_64.zip
           draft: false
           prerelease: false
+          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
